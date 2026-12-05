@@ -35,7 +35,7 @@
  */
 
 import { getJson } from './http.js'
-import { loadSources, sourcesFor } from './sources.js'
+import { loadSources, sourcesFor, releaseUrls } from './sources.js'
 
 /**
  * @typedef {import('./types.js').LatestOptions} LatestOptions
@@ -125,36 +125,106 @@ export async function latestVersion ({
   }
   if (source === 'github') {
     if (!repo) return { ok: false, reason: 'latestVersion: `repo` is required with source "github"' }
-    const headers = { accept: 'application/vnd.github+json' }
-    /** @type {{ v: string, body: any } | undefined} */
-    let rel
-    if (tagPrefix) {
-      // Un repo con VARIOS productos etiqueta cada uno con su prefijo (`desktop-v1.2.3`,
-      // `agent-v1.2.3`), y «la última release» del repo es la de cualquiera de ellos. Se
-      // mira la lista y se toma la más alta de ESTE producto.
-      const r = await get(`https://api.github.com/repos/${repo}/releases?per_page=100`, { ...opts, headers })
-      if (!r.ok) return r
-      if (!Array.isArray(r.body)) return { ok: false, reason: 'unreadable release list' }
-      for (const x of r.body) {
-        const tag = String(x?.tag_name || '')
-        if (x?.draft || x?.prerelease || !tag.startsWith(tagPrefix)) continue
-        const n = tag.slice(tagPrefix.length)
-        if (valid(n) && (!rel || isNewer(n, rel.v))) rel = { v: n, body: x }
-      }
-      if (!rel) return { ok: false, reason: `no release tagged ${tagPrefix}* in ${repo}` }
-    } else {
-      const r = await get(`https://api.github.com/repos/${repo}/releases/latest`, { ...opts, headers })
-      if (!r.ok) return r
-      const n = String(r.body?.tag_name || '').replace(/^v/, '')
-      if (!valid(n)) return { ok: false, reason: `unreadable tag: ${r.body?.tag_name}` }
-      rel = { v: n, body: r.body }
+    // DÓNDE MIRAR LO DICE EL DIRECTORIO, igual que con npm: las plantillas `releases`, en
+    // orden. La de GitHub se mira con su API; cualquier otra es un espejo estático que lleva
+    // un índice (`releases/<repo>/latest/release.json`, lo escribe `dotrino-update mirror`).
+    // Existe porque la API de GitHub sin credenciales da 60 consultas por hora POR IP, y en
+    // una IP compartida se las gastan otros: el 2026-12-05 la bóveda no pudo actualizarse.
+    let templates
+    try { templates = sourcesFor(sources || loadSources().sources, { repo }).releases } catch (e) {
+      return { ok: false, reason: /** @type {Error} */ (e).message }
     }
-    const r = rel
-    const v = rel.v
-    const assets = (r.body.assets || []).map((/** @type {any} */ a) => ({ name: a.name, url: a.browser_download_url, size: a.size }))
-    return { ok: true, version: v, source: 'github', repo, assets, url: r.body.html_url }
+    const why = []
+    for (const template of templates) {
+      const r = isGithubTemplate(template)
+        ? await latestFromGithub({ repo, tagPrefix, opts })
+        : await latestFromMirror(template, { repo, tagPrefix, opts })
+      if (r.ok) return r
+      why.push(r.reason)
+    }
+    return { ok: false, reason: why.join('; ') }
   }
   return { ok: false, reason: `latestVersion: unknown source "${source}"` }
+}
+
+/**
+ * ¿Esta plantilla de release es la de GitHub? Esa no tiene índice estático: se pregunta a su API.
+ * @param {string} template
+ */
+export const isGithubTemplate = (template) => {
+  try { return new URL(template.replace(/\{\w+\}/g, 'x')).host === 'github.com' } catch { return false }
+}
+
+/**
+ * El nombre de la carpeta del índice en un espejo: `latest`, o `latest-<prefijo>` en un repo
+ * con varios productos (`latest-desktop-v`).
+ * @param {string} [tagPrefix]
+ */
+export const indexTag = (tagPrefix) => tagPrefix ? `latest-${tagPrefix}` : 'latest'
+
+/** El archivo del índice dentro de esa carpeta. */
+export const INDEX_FILE = 'release.json'
+
+/**
+ * La última release según la API de GitHub.
+ * @param {{ repo: string, tagPrefix?: string, opts: any }} args
+ * @returns {Promise<LatestResult>}
+ */
+async function latestFromGithub ({ repo, tagPrefix, opts }) {
+  const headers = { accept: 'application/vnd.github+json' }
+  /** @type {{ v: string, body: any } | undefined} */
+  let rel
+  if (tagPrefix) {
+    // Un repo con VARIOS productos etiqueta cada uno con su prefijo (`desktop-v1.2.3`,
+    // `agent-v1.2.3`), y «la última release» del repo es la de cualquiera de ellos. Se
+    // mira la lista y se toma la más alta de ESTE producto.
+    const r = await get(`https://api.github.com/repos/${repo}/releases?per_page=100`, { ...opts, headers })
+    if (!r.ok) return r
+    if (!Array.isArray(r.body)) return { ok: false, reason: 'github.com: unreadable release list' }
+    for (const x of r.body) {
+      const tag = String(x?.tag_name || '')
+      if (x?.draft || x?.prerelease || !tag.startsWith(tagPrefix)) continue
+      const n = tag.slice(tagPrefix.length)
+      if (valid(n) && (!rel || isNewer(n, rel.v))) rel = { v: n, body: x }
+    }
+    if (!rel) return { ok: false, reason: `github.com: no release tagged ${tagPrefix}* in ${repo}` }
+  } else {
+    const r = await get(`https://api.github.com/repos/${repo}/releases/latest`, { ...opts, headers })
+    if (!r.ok) return r
+    const n = String(r.body?.tag_name || '').replace(/^v/, '')
+    if (!valid(n)) return { ok: false, reason: `github.com: unreadable tag: ${r.body?.tag_name}` }
+    rel = { v: n, body: r.body }
+  }
+  const assets = (rel.body.assets || []).map((/** @type {any} */ a) => ({ name: a.name, url: a.browser_download_url, size: a.size }))
+  return { ok: true, version: rel.v, source: 'github', repo, assets, url: rel.body.html_url }
+}
+
+/**
+ * La última release según el índice de un espejo. Cada archivo se baja del MISMO espejo, y
+ * su firma (`<archivo>.sigstore.json`) también: lo que se baja se verifica igual venga de
+ * donde venga (`./fetch`), así que el espejo dice dónde, no qué.
+ * @param {string} template
+ * @param {{ repo: string, tagPrefix?: string, opts: any }} args
+ * @returns {Promise<LatestResult>}
+ */
+async function latestFromMirror (template, { repo, tagPrefix, opts }) {
+  const [url] = releaseUrls([template], { repo, tag: indexTag(tagPrefix), file: INDEX_FILE })
+  const host = new URL(url).host
+  const r = await get(url, opts)
+  if (!r.ok) return r
+  const b = r.body
+  const tag = String(b?.tag || '')
+  const v = String(b?.version || '')
+  if (b?.repo !== repo) return { ok: false, reason: `${host}: the index is for ${b?.repo}, not ${repo}` }
+  if (!valid(v) || !tag.startsWith(tagPrefix || '') || !Array.isArray(b?.assets)) return { ok: false, reason: `${host}: unreadable release index` }
+  const assets = b.assets.map((/** @type {any} */ a) => {
+    const name = String(a?.name || '')
+    /** @type {import('./types.js').ReleaseAsset} */
+    const asset = { name, url: releaseUrls([template], { repo, tag, file: name })[0], size: a?.size }
+    if (a?.attestation) asset.attestation = releaseUrls([template], { repo, tag, file: String(a.attestation) })[0]
+    return asset
+  })
+  return { ok: true, version: v, source: 'github', repo, assets, url }
 }
 
 /**

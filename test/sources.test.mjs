@@ -32,11 +32,12 @@ const moved = (seq = 2) => ({
 })
 const builtinWithDir = { ...BUILTIN_SOURCES, directory: ['https://deps.example.com/sources.json'] }
 
-test('por defecto, todo sigue en npmjs y GitHub', () => {
+test('por defecto: paquetes en npmjs; releases primero en el espejo propio y después en GitHub', () => {
   const w = sourcesFor(BUILTIN_SOURCES, { pkg: '@dotrino/proxy' })
   assert.deepEqual(w.npm, ['https://registry.npmjs.org'])
   assert.deepEqual(releaseUrls(w.releases, { repo: 'imdotrino/x', tag: 'v1.0.0', file: 'npm-integrity.json' }),
-    ['https://github.com/imdotrino/x/releases/download/v1.0.0/npm-integrity.json'])
+    ['https://dotrino-deps.s3.amazonaws.com/releases/imdotrino/x/v1.0.0/npm-integrity.json',
+      'https://github.com/imdotrino/x/releases/download/v1.0.0/npm-integrity.json'])
 })
 
 test('una pieza movida busca en su sitio; las demás, en el de siempre', () => {

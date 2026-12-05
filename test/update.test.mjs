@@ -193,3 +193,70 @@ test('github con tagPrefix: la más alta de ESE producto, no la última del repo
   const bad = await latestVersion({ source: 'github', repo: 'x/y', tagPrefix: 'desktop-v', fetchImpl: ok({ message: 'rate limited' }) })
   assert.equal(bad.ok, false)
 })
+
+/**
+ * EL ESPEJO VA DONDE DIGA EL DIRECTORIO. La API de GitHub sin credenciales da 60 consultas
+ * por hora por IP; el 2026-12-05 otros clientes de la misma IP las gastaron y la bóveda no
+ * pudo actualizarse. Con el espejo primero, GitHub no hace falta.
+ */
+const MIRROR_TPL = 'https://mirror.example.com/releases/{repo}/{tag}/{file}'
+const GH_TPL = 'https://github.com/{repo}/releases/download/{tag}/{file}'
+const dir = (releases) => ({ v: 1, seq: 9, issued: 'x', default: { npm: ['https://registry.npmjs.org'], releases }, packages: {}, directory: [] })
+const INDEX = { v: 1, repo: 'imdotrino/dotrino-vault', tag: 'v0.200.0', version: '0.200.0', assets: [{ name: 'v-0.200.0-linux-x64.tar.gz', size: 5, attestation: 'v-0.200.0-linux-x64.tar.gz.sigstore.json' }, { name: 'v.deb', size: 1 }] }
+
+test('github desde el espejo: el índice da la versión, y cada archivo y su firma salen del mismo espejo', async () => {
+  const asked = []
+  const fetchImpl = async (url) => { asked.push(url); return { ok: true, json: async () => INDEX } }
+  const r = await latestVersion({ source: 'github', repo: 'imdotrino/dotrino-vault', fetchImpl, sources: dir([MIRROR_TPL, GH_TPL]) })
+  assert.deepEqual(asked, ['https://mirror.example.com/releases/imdotrino/dotrino-vault/latest/release.json'], 'GitHub ni se pregunta')
+  assert.equal(r.version, '0.200.0')
+  assert.equal(r.assets[0].url, 'https://mirror.example.com/releases/imdotrino/dotrino-vault/v0.200.0/v-0.200.0-linux-x64.tar.gz')
+  assert.equal(r.assets[0].attestation, 'https://mirror.example.com/releases/imdotrino/dotrino-vault/v0.200.0/v-0.200.0-linux-x64.tar.gz.sigstore.json')
+  assert.equal(r.assets[1].attestation, undefined)
+})
+
+test('github: si el primero no contesta se mira el siguiente, y si ninguno, se dicen todos los motivos', async () => {
+  const gh = { tag_name: 'v0.199.0', assets: [] }
+  const viaGh = await latestVersion({ source: 'github', repo: 'imdotrino/dotrino-vault', sources: dir([MIRROR_TPL, GH_TPL]),
+    fetchImpl: async (url) => url.includes('mirror.example.com') ? { ok: false, status: 503 } : { ok: true, json: async () => gh } })
+  assert.equal(viaGh.version, '0.199.0')
+  const none = await latestVersion({ source: 'github', repo: 'imdotrino/dotrino-vault', sources: dir([MIRROR_TPL, GH_TPL]), fetchImpl: failing(403) })
+  assert.equal(none.ok, false, 'sin respuesta no es «al día»')
+  assert.match(none.reason, /mirror\.example\.com answered 403/)
+  assert.match(none.reason, /api\.github\.com answered 403/)
+})
+
+test('github: un índice de otro repo o ilegible no vale', async () => {
+  const other = await latestVersion({ source: 'github', repo: 'imdotrino/dotrino-vault', sources: dir([MIRROR_TPL]), fetchImpl: ok({ ...INDEX, repo: 'imdotrino/otro' }) })
+  assert.match(other.reason, /not imdotrino\/dotrino-vault/)
+  const junk = await latestVersion({ source: 'github', repo: 'imdotrino/dotrino-vault', sources: dir([MIRROR_TPL]), fetchImpl: ok({ repo: 'imdotrino/dotrino-vault', version: 'x' }) })
+  assert.match(junk.reason, /unreadable release index/)
+})
+
+test('github con prefijo, desde el espejo: el índice de ESE producto', async () => {
+  let asked = ''
+  const fetchImpl = async (url) => { asked = url; return { ok: true, json: async () => ({ ...INDEX, repo: 'imdotrino/dotrino-terminal', tag: 'desktop-v0.3.0', version: '0.3.0' }) } }
+  const r = await latestVersion({ source: 'github', repo: 'imdotrino/dotrino-terminal', tagPrefix: 'desktop-v', fetchImpl, sources: dir([MIRROR_TPL]) })
+  assert.match(asked, /\/latest-desktop-v\/release\.json$/)
+  assert.equal(r.version, '0.3.0')
+})
+
+test('la firma sale del espejo, sin la API de GitHub; si el espejo no la tiene, se pregunta a GitHub', async () => {
+  const f = tmpFile()
+  const asked = []
+  const mirrorOnly = async (url) => { asked.push(url); return url.startsWith('https://mirror.example.com/') ? { ok: true, json: async () => bundleFor(sha(f)) } : { ok: false, status: 403 } }
+  const r = await verifyArtifact(f, { repo: 'a/b', sigstore: signedBy(WORKFLOW), fetchImpl: mirrorOnly, attestation: 'https://mirror.example.com/x.sigstore.json' })
+  assert.equal(r.ok, true)
+  assert.deepEqual(asked, ['https://mirror.example.com/x.sigstore.json'])
+  // Formato de la API de GitHub guardado tal cual en el espejo: también vale.
+  const apiShape = async () => okFetch([bundleFor(sha(f))])()
+  assert.equal((await verifyArtifact(f, { repo: 'a/b', sigstore: signedBy(WORKFLOW), fetchImpl: apiShape, attestation: 'https://mirror.example.com/x.sigstore.json' })).ok, true)
+  // El espejo no la tiene y GitHub tampoco contesta: no se instala, y se dicen los dos motivos.
+  const r2 = await verifyArtifact(f, { repo: 'a/b', sigstore: signedBy(WORKFLOW), fetchImpl: failing(404), attestation: 'https://mirror.example.com/x.sigstore.json' })
+  assert.equal(r2.code, 'NO_ATTESTATION')
+  assert.match(r2.reason, /mirror\.example\.com: answered 404/)
+  assert.match(r2.reason, /GitHub answered 404/)
+  // Una firma del espejo que no cuadra NO se arregla preguntando a otro sitio.
+  const r3 = await verifyArtifact(f, { repo: 'a/b', sigstore: signedBy(WORKFLOW), fetchImpl: async () => ({ ok: true, json: async () => bundleFor('0'.repeat(64)) }), attestation: 'https://mirror.example.com/x.sigstore.json' })
+  assert.equal(r3.code, 'BAD_SIGNATURE')
+})

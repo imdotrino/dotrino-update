@@ -16,8 +16,10 @@
  * `dotrino-update mirror` — rellena el espejo propio (lo corre el release.yml, src/mirror.js):
  *
  *   dotrino-update mirror [--repo owner/name --tag vX.Y.Z] [--lock package-lock.json]
- *                         [--release <archivo>]… [--base <url>] [--upload s3://bucket] <x.tgz>…
- *   Sin --upload solo lista lo que subiría.
+ *                         [--release <archivo>]… [--index [--tag-prefix P]] [--base <url>]
+ *                         [--upload s3://bucket] <x.tgz>…
+ *   Sin --upload solo lista lo que subiría. --index escribe además el índice de la última
+ *   release (`releases/<repo>/latest/release.json`), para actualizarse sin la API de GitHub.
  */
 import fs from 'node:fs'
 import { buildIntegrity } from '../src/integrity.js'
@@ -26,7 +28,7 @@ import { buildMirror, uploadMirror } from '../src/mirror.js'
 
 const USAGE = `usage: dotrino-update integrity <file.tgz>... > npm-integrity.json
        dotrino-update sources [keygen | sign <directory.json>]
-       dotrino-update mirror [--repo R --tag T] [--lock F] [--release F]... [--base URL] [--upload s3://B] <x.tgz>...`
+       dotrino-update mirror [--repo R --tag T] [--lock F] [--release F]... [--index [--tag-prefix P]] [--base URL] [--upload s3://B] <x.tgz>...`
 
 const [cmd, ...args] = process.argv.slice(2)
 /** @param {string} msg */
@@ -48,8 +50,8 @@ try {
     const directory = validateSources(JSON.parse(fs.readFileSync(args[1], 'utf8')))
     process.stdout.write(JSON.stringify(signSources(directory, { privateKey: /** @type {string} */ (privateKey), kid: /** @type {string} */ (kid) })) + '\n')
   } else if (cmd === 'mirror') {
-    /** @type {{ repo?: string, tag?: string, lock?: string, base?: string, upload?: string, release: string[], tgz: string[] }} */
-    const o = { release: [], tgz: [] }
+    /** @type {{ repo?: string, tag?: string, lock?: string, base?: string, upload?: string, release: string[], tgz: string[], index: boolean, tagPrefix?: string }} */
+    const o = { release: [], tgz: [], index: false }
     for (let i = 0; i < args.length; i++) {
       const a = args[i]
       const val = () => { const v = args[++i]; if (!v || v.startsWith('--')) die(`dotrino-update mirror: ${a} needs a value`, 2); return v }
@@ -59,12 +61,14 @@ try {
       else if (a === '--base') o.base = val()
       else if (a === '--upload') o.upload = val()
       else if (a === '--release') o.release.push(val())
+      else if (a === '--index') o.index = true
+      else if (a === '--tag-prefix') o.tagPrefix = val()
       else if (a.startsWith('--')) die(USAGE, 2)
       else o.tgz.push(a)
     }
     if (!o.tgz.length && !o.lock && !o.release.length) die(USAGE, 2)
     const log = (/** @type {string} */ m) => console.error(m)
-    const files = await buildMirror({ tarballs: o.tgz, releaseFiles: o.release, repo: o.repo, tag: o.tag, lock: o.lock || null, ...(o.base ? { base: o.base } : {}), log })
+    const files = await buildMirror({ tarballs: o.tgz, releaseFiles: o.release, repo: o.repo, tag: o.tag, lock: o.lock || null, index: o.index, ...(o.tagPrefix ? { tagPrefix: o.tagPrefix } : {}), ...(o.base ? { base: o.base } : {}), log })
     if (o.upload) console.error(`mirror: ${uploadMirror(files, { bucket: o.upload, log })} file(s) uploaded to ${o.upload}`)
     else for (const f of files) process.stdout.write(`${f.key}\t${f.body.length}\n`)
   } else {

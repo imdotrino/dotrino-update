@@ -100,3 +100,48 @@ test('versiones: el prerelease va por debajo', () => {
   assert.ok(compareVersions('1.2.0-beta.1', '1.2.0') < 0)
   assert.equal(tarballName('@dotrino/x', '1.0.0'), 'x-1.0.0.tgz')
 })
+
+/**
+ * EL ÍNDICE DE LA ÚLTIMA RELEASE: lo que deja a una pieza actualizarse sin la API de GitHub
+ * (60 consultas por hora por IP; el 2026-12-05 la bóveda se quedó sin poder mirar).
+ */
+const relFiles = { 'x-1.2.0.tar.gz': Buffer.from('bin'), 'x-1.2.0.tar.gz.sigstore.json': Buffer.from('{}'), 'x.deb': Buffer.from('debdeb') }
+const relRead = (p) => relFiles[p]
+const indexFetch = (status, body) => async (url) => {
+  if (url === `${BASE}/releases/imdotrino/x/latest/release.json`) return status === 200 ? { ok: true, status, json: async () => body } : { ok: false, status }
+  return { ok: false, status: 500 }
+}
+const relArgs = { releaseFiles: Object.keys(relFiles), repo: 'imdotrino/x', base: BASE, readFile: relRead, index: true }
+
+test('índice: nombra cada archivo, su tamaño y su firma, y va al final', async () => {
+  const out = await buildMirror({ ...relArgs, tag: 'v1.2.0', fetchImpl: indexFetch(404) })
+  const idx = out.find((f) => f.key === 'releases/imdotrino/x/latest/release.json')
+  assert.ok(idx?.late, 'el índice sube después de los archivos que nombra')
+  const body = JSON.parse(idx.body.toString())
+  assert.deepEqual([body.repo, body.tag, body.version], ['imdotrino/x', 'v1.2.0', '1.2.0'])
+  assert.deepEqual(body.assets, [
+    { name: 'x-1.2.0.tar.gz', size: 3, attestation: 'x-1.2.0.tar.gz.sigstore.json' },
+    { name: 'x.deb', size: 6 }
+  ])
+})
+
+test('índice: solo sube; una versión vieja o una prerelease no lo tocan', async () => {
+  const older = await buildMirror({ ...relArgs, tag: 'v1.1.0', fetchImpl: indexFetch(200, { version: '1.2.0' }) })
+  assert.equal(older.some((f) => f.key.endsWith('release.json')), false)
+  const rc = await buildMirror({ ...relArgs, tag: 'v1.3.0-rc.1', fetchImpl: indexFetch(404) })
+  assert.equal(rc.some((f) => f.key.endsWith('release.json')), false)
+  const newer = await buildMirror({ ...relArgs, tag: 'v1.3.0', fetchImpl: indexFetch(200, { version: '1.2.0' }) })
+  assert.equal(newer.some((f) => f.key.endsWith('release.json')), true)
+})
+
+test('índice: si el que hay no se puede leer, se para (no se pisa a ciegas)', async () => {
+  await assert.rejects(buildMirror({ ...relArgs, tag: 'v1.3.0', fetchImpl: indexFetch(403) }), /not overwriting it blind/)
+})
+
+test('índice con prefijo: un repo con varios productos tiene uno por producto', async () => {
+  const fetchImpl = async () => ({ ok: false, status: 404 })
+  const out = await buildMirror({ ...relArgs, tag: 'desktop-v0.3.0', tagPrefix: 'desktop-v', fetchImpl })
+  const idx = out.find((f) => f.key.endsWith('release.json'))
+  assert.equal(idx.key, 'releases/imdotrino/x/latest-desktop-v/release.json')
+  assert.equal(JSON.parse(idx.body.toString()).version, '0.3.0')
+})

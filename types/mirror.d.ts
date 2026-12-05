@@ -10,14 +10,14 @@ export function compareVersions(a: string, b: string): number;
  * sube. Así se puede probar sin red de escritura y ver qué va a cambiar.
  *
  * @param {{ tarballs?: string[], releaseFiles?: string[], repo?: string, tag?: string,
- *           lock?: string | null, base?: string, upstream?: string,
+ *           lock?: string | null, base?: string, upstream?: string, index?: boolean, tagPrefix?: string,
  *           fetchImpl?: import('./types.js').FetchLike, log?: (m: string) => void,
  *           readFile?: (p: string) => Buffer, now?: () => Date }} [options]
  *   `tarballs`: los `.tgz` propios (los de `npm pack`). `releaseFiles`: lo que va a
  *   `releases/<repo>/<tag>/`. `lock`: el `package-lock.json` de donde salen las dependencias.
  * @returns {Promise<MirrorFile[]>}
  */
-export function buildMirror({ tarballs, releaseFiles, repo, tag, lock, base, upstream, fetchImpl, log, readFile, now }?: {
+export function buildMirror({ tarballs, releaseFiles, repo, tag, lock, base, upstream, index, tagPrefix, fetchImpl, log, readFile, now }?: {
     tarballs?: string[];
     releaseFiles?: string[];
     repo?: string;
@@ -25,6 +25,8 @@ export function buildMirror({ tarballs, releaseFiles, repo, tag, lock, base, ups
     lock?: string | null;
     base?: string;
     upstream?: string;
+    index?: boolean;
+    tagPrefix?: string;
     fetchImpl?: import("./types.js").FetchLike;
     log?: (m: string) => void;
     readFile?: (p: string) => Buffer;

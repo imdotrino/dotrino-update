@@ -63,7 +63,12 @@ export const BUILTIN_SOURCES = Object.freeze({
   issued: '2026-11-17T00:00:00Z',
   default: Object.freeze({
     npm: Object.freeze(['https://registry.npmjs.org']),
-    releases: Object.freeze(['https://github.com/{repo}/releases/download/{tag}/{file}'])
+    // El espejo propio primero (dueño, 2026-12-05: salir de GitHub y npm). La API de GitHub sin
+    // credenciales da 60 consultas por hora por IP, y una IP compartida se queda sin ellas.
+    releases: Object.freeze([
+      'https://dotrino-deps.s3.amazonaws.com/releases/{repo}/{tag}/{file}',
+      'https://github.com/{repo}/releases/download/{tag}/{file}'
+    ])
   }),
   packages: Object.freeze({}),
   // El espejo propio (S3, decisión del dueño 2026-11-17). Aquí se publica cada versión firmada.

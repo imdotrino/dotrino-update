@@ -35,15 +35,27 @@ export function download(asset: ReleaseAsset, { fetchImpl, dir, product, version
  */
 export function loadSigstore(): Promise<SigstoreLib | null>;
 /**
+ * Los bundles de un `.sigstore.json`: un bundle suelto (lo que deja `attest-build-provenance`)
+ * o la respuesta de la API de GitHub (`{ attestations: [{ bundle }] }`), que es lo que sube al
+ * espejo el `release.yml`. Otra cosa no es una firma, y da una lista vacía.
+ * @param {any} json
+ * @returns {any[]}
+ */
+export function bundlesOf(json: any): any[];
+/**
  * @param {string} file
- * @param {{ repo?: string, fetchImpl?: FetchLike, sigstore?: SigstoreLib | null }} [options]
+ * @param {{ repo?: string, fetchImpl?: FetchLike, sigstore?: SigstoreLib | null, attestation?: string }} [options]
  *   `sigstore`: la librería ya cargada (`null` = no hay); sin pasarla se carga sola.
+ *   `attestation`: la URL de la firma en el espejo (el `asset.attestation` de `latestVersion`).
+ *   Se mira primero; si no se pudo leer, se pregunta a la API de GitHub, y si tampoco, no se
+ *   instala y se dicen los dos motivos.
  * @returns {Promise<VerifyResult>}
  */
-export function verifyArtifact(file: string, { repo, fetchImpl, sigstore }?: {
+export function verifyArtifact(file: string, { repo, fetchImpl, sigstore, attestation }?: {
     repo?: string;
     fetchImpl?: FetchLike;
     sigstore?: SigstoreLib | null;
+    attestation?: string;
 }): Promise<VerifyResult>;
 /**
  * ¿Alguno de estos bundles de sigstore es una procedencia de compilación de ESE sha256, firmada

@@ -71,11 +71,13 @@ export async function download (asset, { fetchImpl = fetch, dir = null, product,
  * con qué comprobar: se PARA y se dice (`NO_VERIFIER`); no se instala «porque la URL era la
  * buena», que es justo lo que cree quien ya está siendo atacado.
  *
- * SIN INICIAR SESIÓN EN GITHUB: la atestación de un repo público se lee de la API sin
- * credenciales (`/repos/<repo>/attestations/sha256:<hash>`).
+ * DE DÓNDE SALE LA FIRMA: primero del espejo (`<archivo>.sigstore.json`, al lado del archivo,
+ * que `latestVersion` pasa como `asset.attestation`); si no se pudo leer, de la API de GitHub
+ * sin credenciales (`/repos/<repo>/attestations/sha256:<hash>`), que da 60 consultas por hora
+ * por IP. De dónde salga no cambia nada: la firma se comprueba igual.
  *
  * Qué se comprueba, en orden:
- *   1. GitHub tiene una atestación para el sha256 de ESTE archivo.
+ *   1. Hay una atestación para el sha256 de ESTE archivo.
  *   2. Su firma es válida y la emitió GitHub Actions (`ISSUER`).
  *   3. Quien firmó es un workflow de `repo` (el SAN del certificado).
  *   4. Lo firmado es una procedencia de compilación que nombra ESTE sha256.
@@ -95,34 +97,64 @@ export async function loadSigstore () {
 }
 
 /**
+ * Los bundles de un `.sigstore.json`: un bundle suelto (lo que deja `attest-build-provenance`)
+ * o la respuesta de la API de GitHub (`{ attestations: [{ bundle }] }`), que es lo que sube al
+ * espejo el `release.yml`. Otra cosa no es una firma, y da una lista vacía.
+ * @param {any} json
+ * @returns {any[]}
+ */
+export function bundlesOf (json) {
+  if (Array.isArray(json?.attestations)) return json.attestations.map((/** @type {any} */ a) => a?.bundle).filter(Boolean)
+  if (json?.dsseEnvelope) return [json]
+  return []
+}
+
+/**
  * @param {string} file
- * @param {{ repo?: string, fetchImpl?: FetchLike, sigstore?: SigstoreLib | null }} [options]
+ * @param {{ repo?: string, fetchImpl?: FetchLike, sigstore?: SigstoreLib | null, attestation?: string }} [options]
  *   `sigstore`: la librería ya cargada (`null` = no hay); sin pasarla se carga sola.
+ *   `attestation`: la URL de la firma en el espejo (el `asset.attestation` de `latestVersion`).
+ *   Se mira primero; si no se pudo leer, se pregunta a la API de GitHub, y si tampoco, no se
+ *   instala y se dicen los dos motivos.
  * @returns {Promise<VerifyResult>}
  */
-export async function verifyArtifact (file, { repo, fetchImpl = fetch, sigstore = undefined } = {}) {
+export async function verifyArtifact (file, { repo, fetchImpl = fetch, sigstore = undefined, attestation } = {}) {
   if (!repo) return { ok: false, reason: 'verifyArtifact: `repo` is required' }
   const lib = sigstore === undefined ? await loadSigstore() : sigstore
   if (!lib) {
     return { ok: false, code: 'NO_VERIFIER', reason: 'the `sigstore` package is not installed, so the download cannot be verified. Reinstall this program' }
   }
-  // La atestación de ESTE archivo, por su hash, sin credenciales.
   const hash = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
-  let bundles
-  try {
-    const r = await fetchImpl(`https://api.github.com/repos/${repo}/attestations/sha256:${hash}`, {
-      headers: { accept: 'application/vnd.github+json', 'user-agent': 'dotrino-update' }
-    })
-    if (!r.ok) throw new Error(`GitHub answered ${r.status}`)
-    bundles = ((/** @type {any} */ (await r.json()))?.attestations || []).map((/** @type {any} */ a) => a?.bundle).filter(Boolean)
-  } catch (e) {
-    return { ok: false, code: 'NO_ATTESTATION', reason: `could not fetch the attestation of this file: ${/** @type {Error} */ (e).message}` }
+  /** @type {string[]} */
+  const why = []
+  /** @type {any[]} */
+  let bundles = []
+  // 1. La firma que está al lado del archivo en el espejo.
+  if (attestation) {
+    try {
+      const r = await fetchImpl(attestation, { headers: { 'user-agent': 'dotrino-update' } })
+      if (!r.ok) throw new Error(`answered ${r.status}`)
+      bundles = bundlesOf(await r.json())
+      if (!bundles.length) throw new Error('is not a sigstore bundle')
+    } catch (e) { why.push(`${hostOf(attestation)}: ${/** @type {Error} */ (e).message}`) }
   }
+  // 2. La de GitHub, por el hash, sin credenciales.
   if (!bundles.length) {
-    return { ok: false, code: 'NO_ATTESTATION', reason: `GitHub has no attestation for this file (sha256 ${hash}): it was not built by the release of ${repo}` }
+    try {
+      const r = await fetchImpl(`https://api.github.com/repos/${repo}/attestations/sha256:${hash}`, {
+        headers: { accept: 'application/vnd.github+json', 'user-agent': 'dotrino-update' }
+      })
+      if (!r.ok) throw new Error(`GitHub answered ${r.status}`)
+      bundles = bundlesOf(await r.json())
+      if (!bundles.length) why.push(`GitHub has no attestation for this file (sha256 ${hash}): it was not built by the release of ${repo}`)
+    } catch (e) { why.push(`could not fetch the attestation of this file: ${/** @type {Error} */ (e).message}`) }
   }
+  if (!bundles.length) return { ok: false, code: 'NO_ATTESTATION', reason: why.join('; ') }
   return verifyBundles(bundles, { sha256: hash, repo, lib })
 }
+
+/** @param {string} url */
+const hostOf = (url) => { try { return new URL(url).host } catch { return url } }
 
 /**
  * ¿Alguno de estos bundles de sigstore es una procedencia de compilación de ESE sha256, firmada
@@ -161,6 +193,6 @@ export async function verifyBundles (bundles, { sha256, repo, lib }) {
  */
 export async function fetchVerified (asset, { repo, ...rest } = {}) {
   const file = await download(asset, rest)
-  const v = await verifyArtifact(file, { repo, fetchImpl: rest.fetchImpl, sigstore: rest.sigstore })
+  const v = await verifyArtifact(file, { repo, fetchImpl: rest.fetchImpl, sigstore: rest.sigstore, attestation: asset.attestation })
   return v.ok ? { ok: true, file, out: v.out } : { ...v, file }
 }

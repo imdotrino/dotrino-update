@@ -43,6 +43,10 @@ export function checkForUpdate({ current, ...rest }?: CheckOptions): Promise<Che
  * @returns {import('./types.js').Stop}
  */
 export function watchForUpdate({ onNewer, everyMs, ...rest }?: WatchOptions): import("./types.js").Stop;
+export function isGithubTemplate(template: string): boolean;
+export function indexTag(tagPrefix?: string): string;
+/** El archivo del índice dentro de esa carpeta. */
+export const INDEX_FILE: "release.json";
 /**
  * Cada cuánto mirar. Un día: esto no es una carrera, y una pieza que pregunta cada minuto
  * es una pieza que hace ruido en el registro de otro.

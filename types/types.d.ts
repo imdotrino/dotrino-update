@@ -37,6 +37,9 @@ export interface ReleaseAsset {
   name: string
   url: string
   size?: number
+  /** Dónde está la firma de sigstore de este archivo (`<archivo>.sigstore.json`), cuando
+   *  viene de un espejo. Sin ella se pide a la API de GitHub. */
+  attestation?: string
 }
 
 /** Dónde mirar la última versión. */

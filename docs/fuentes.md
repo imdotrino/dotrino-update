@@ -50,7 +50,8 @@ Se firma el texto exacto, así no hace falta canonicalizar el JSON.
 
 1. `DOTRINO_SOURCES`: ruta a un JSON **sin firmar**. Lo pone el dueño de esa máquina.
 2. El último firmado que se bajó (`$XDG_CONFIG_HOME/dotrino/sources.json`), si su `seq` supera al del código.
-3. El del código (`BUILTIN_SOURCES`): npmjs y GitHub.
+3. El del código (`BUILTIN_SOURCES`): npmjs para los paquetes; para las releases, el espejo
+   propio primero y GitHub detrás (≥ 0.13.0).
 
 Si el guardado no pasa la firma, **se para y se dice**: es un fallo o una manipulación, y volver
 en silencio al del código lo taparía.
@@ -139,6 +140,34 @@ Comprobado el 2026-11-17 con `@dotrino/update` 0.12.0: `npm install --registry` 
 raíz de confianza (TUF) de `tuf-repo-cdn.sigstore.dev` y la guarda en caché; sin caché y sin ese
 sitio, la firma no se puede comprobar.
 
+## Binarios sin la API de GitHub (≥ 0.13.0)
+
+La API de GitHub sin credenciales da **60 consultas por hora por IP**. En una IP compartida otros
+clientes las gastan, y el 2026-12-05 la bóveda no pudo actualizarse (403). Por eso
+`latestVersion({ source: 'github' })` también recorre las plantillas `releases` del directorio, en
+orden:
+
+- La plantilla de **GitHub** se pregunta a su API, como siempre.
+- Cualquier **otra** es un espejo estático y se lee su índice:
+  `releases/<repo>/latest/release.json` (con `tagPrefix`, `latest-<prefijo>/release.json`):
+
+  ```json
+  { "v": 1, "repo": "imdotrino/dotrino-vault", "tag": "v0.197.0", "version": "0.197.0",
+    "published": "…", "assets": [{ "name": "dotrino-vault-0.197.0-linux-x64.tar.gz", "size": 1,
+    "attestation": "dotrino-vault-0.197.0-linux-x64.tar.gz.sigstore.json" }] }
+  ```
+
+  Cada archivo y su firma se bajan del mismo espejo (`releases/<repo>/<tag>/<archivo>`).
+
+La firma (`verifyArtifact`) se lee primero de `asset.attestation`; si no se pudo leer, de la API de
+GitHub; si tampoco, **no se instala** y se dicen los dos motivos. Una firma que no cuadra no se
+«arregla» preguntando a otro sitio. Acepta un bundle suelto o la respuesta de la API
+(`{ attestations: [{ bundle }] }`).
+
+El índice lo escribe `dotrino-update mirror --index` (`--tag-prefix` en un repo con varios
+productos), con los binarios y sus `.sigstore.json` como `--release`. Solo sube: una versión igual o
+más vieja, o una prerelease, no lo tocan.
+
 ## Estado (2026-11-17)
 
 - **Directorio publicado: `seq` 2.** `default` = npmjs y GitHub primero, el espejo detrás. Una pieza
@@ -151,7 +180,7 @@ sitio, la firma no se puede comprobar.
 ## Lo que falta
 
 1. **Que los servicios suban a `@dotrino/update` ≥ 0.12.1.** Hasta entonces no leen el directorio.
-2. **Binarios** (la bóveda): `latestVersion({ source: 'github' })` y las atestaciones siguen yendo
-   a `api.github.com`.
+2. ~~Binarios (la bóveda)~~: desde 0.13.0 se leen del espejo (ver arriba). Falta que cada repo que
+   emite binarios suba los suyos con `mirror --index` (la bóveda lo hace desde vaultd 0.197.0).
 3. `npm ci` de los servicios desplegados desde git, y las landings que cargan de jsDelivr.
 4. La raíz de confianza de `sigstore` (TUF) se baja de `tuf-repo-cdn.sigstore.dev`.

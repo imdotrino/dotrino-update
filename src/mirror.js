@@ -15,7 +15,14 @@
  *   npm/<pkg>                        el packument: todas las versiones (lo que lee `npm install`)
  *   npm/<pkg>/<versión>              el manifiesto de una versión (lo que lee verifyNpmPackage)
  *   npm/<pkg>/-/<nombre>-<v>.tgz     el archivo
- *   releases/<repo>/<tag>/<archivo>  la medida y la firma de la release
+ *   releases/<repo>/<tag>/<archivo>  la medida y la firma de la release, y los binarios
+ *   releases/<repo>/latest/release.json   con --index: la última release y sus archivos (lo
+ *                                    que lee `latestVersion` con source 'github' en un espejo)
+ *
+ * EL ÍNDICE solo sube: si el espejo ya nombra una versión igual o más nueva, no se toca. Una
+ * prerelease (`v1.2.3-rc.1`) no entra. La firma de un archivo es `<archivo>.sigstore.json`
+ * en la misma carpeta, y el índice la nombra (`attestation`) para que se verifique sin la API
+ * de GitHub.
  *
  * LAS DEPENDENCIAS TAMBIÉN. Sin ellas `npm install --registry <espejo>` encuentra el paquete y
  * se para en la primera dependencia. Se sacan del `package-lock.json` de una instalación del
@@ -31,6 +38,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { integrityOf, manifestOfTarball } from './integrity.js'
+import { indexTag, INDEX_FILE } from './index.js'
 
 export const MIRROR_BASE = 'https://dotrino-deps.s3.amazonaws.com'
 export const UPSTREAM = 'https://registry.npmjs.org'
@@ -78,7 +86,7 @@ const IMMUTABLE = 'public, max-age=31536000, immutable'
  * sube. Así se puede probar sin red de escritura y ver qué va a cambiar.
  *
  * @param {{ tarballs?: string[], releaseFiles?: string[], repo?: string, tag?: string,
- *           lock?: string | null, base?: string, upstream?: string,
+ *           lock?: string | null, base?: string, upstream?: string, index?: boolean, tagPrefix?: string,
  *           fetchImpl?: import('./types.js').FetchLike, log?: (m: string) => void,
  *           readFile?: (p: string) => Buffer, now?: () => Date }} [options]
  *   `tarballs`: los `.tgz` propios (los de `npm pack`). `releaseFiles`: lo que va a
@@ -87,8 +95,9 @@ const IMMUTABLE = 'public, max-age=31536000, immutable'
  */
 export async function buildMirror ({
   tarballs = [], releaseFiles = [], repo, tag, lock = null, base = MIRROR_BASE, upstream = UPSTREAM,
-  fetchImpl = fetch, log = () => {}, readFile = fs.readFileSync, now = () => new Date()
+  index = false, tagPrefix = 'v', fetchImpl = fetch, log = () => {}, readFile = fs.readFileSync, now = () => new Date()
 } = {}) {
+  if (index && !releaseFiles.length) throw fail('buildMirror: --index needs the release files', 'mirror-bad-args')
   if (releaseFiles.length && (!repo || !tag)) throw fail('buildMirror: `repo` and `tag` are required with release files', 'mirror-bad-args')
   if (repo && !/^[\w.-]+\/[\w.-]+$/.test(repo)) throw fail(`buildMirror: \`repo\` must be owner/name (${repo})`, 'mirror-bad-args')
   if (tag && /[\s/]/.test(tag)) throw fail(`buildMirror: \`tag\` cannot have spaces or / (${tag})`, 'mirror-bad-args')
@@ -191,6 +200,36 @@ export async function buildMirror ({
   // 4. Lo de la release.
   for (const f of releaseFiles) {
     files.push({ key: `releases/${repo}/${tag}/${path.basename(f)}`, body: readFile(f), contentType: f.endsWith('.json') ? 'application/json' : 'application/octet-stream', cacheControl: IMMUTABLE })
+  }
+
+  // 5. El índice de la última release (al final: nombra archivos que tienen que estar ya).
+  if (index) {
+    const t = /** @type {string} */ (tag)
+    if (!t.startsWith(tagPrefix)) throw fail(`buildMirror: the tag ${t} does not start with ${tagPrefix}`, 'mirror-bad-args')
+    const version = t.slice(tagPrefix.length)
+    if (!/^\d+\.\d+\.\d+(-.+)?$/.test(version)) throw fail(`buildMirror: the tag ${t} is not ${tagPrefix}X.Y.Z`, 'mirror-bad-args')
+    const key = `releases/${repo}/${indexTag(tagPrefix === 'v' ? '' : tagPrefix)}/${INDEX_FILE}`
+    if (version.includes('-')) log(`mirror: ${t} is a prerelease: the index stays as it is`)
+    else {
+      const r = await fetchImpl(`${base}/${key}`, { headers: { 'user-agent': 'dotrino-update' } })
+      /** @type {any} */
+      let current = null
+      if (r.ok) current = await r.json()
+      else if (r.status !== 404) throw fail(`the mirror answered ${r.status} for ${key}: not overwriting it blind`, 'mirror-unreadable')
+      if (current && compareVersions(String(current.version || '0.0.0'), version) >= 0) log(`mirror: the index already names ${current.version}: left as it is`)
+      else {
+        const names = releaseFiles.map((f) => path.basename(f))
+        const assets = names.filter((n) => !n.endsWith('.sigstore.json')).map((name) => {
+          const f = /** @type {string} */ (releaseFiles.find((x) => path.basename(x) === name))
+          /** @type {{ name: string, size: number, attestation?: string }} */
+          const a = { name, size: readFile(f).length }
+          if (names.includes(`${name}.sigstore.json`)) a.attestation = `${name}.sigstore.json`
+          return a
+        })
+        const body = { v: 1, repo, tag: t, version, published: now().toISOString(), assets }
+        files.push({ key, body: Buffer.from(JSON.stringify(body, null, 2)), ...JSON_SHORT, late: true })
+      }
+    }
   }
   return files
 }
