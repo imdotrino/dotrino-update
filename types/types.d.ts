@@ -267,3 +267,16 @@ export interface SignedSources {
   payload: string
   sig: string
 }
+
+/** Lo que publica un tag (`@dotrino/update/release`). */
+export interface ReleaseLine {
+  tag: string
+  /** El prefijo que casó (`v`, `agent-v`…). */
+  prefix: string
+  /** La carpeta del paquete, relativa a la raíz del repo. */
+  dir: string
+  name: string
+  version: string
+  /** `dotrino.release.check`, o '' (las comprobaciones por defecto). */
+  check: string
+}

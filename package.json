@@ -1,6 +1,6 @@
 {
   "name": "@dotrino/update",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "description": "Enterarse de que hay versión nueva, traerla verificada e instalarla sola. Para los daemons, servicios y CLIs del ecosistema Dotrino.",
   "type": "module",
   "main": "src/index.js",
@@ -17,6 +17,10 @@
     "./forgesig": {
       "types": "./types/forgesig.d.ts",
       "import": "./src/forgesig.js"
+    },
+    "./release": {
+      "types": "./types/release.d.ts",
+      "import": "./src/release.js"
     },
     "./notice": {
       "types": "./types/notice.d.ts",

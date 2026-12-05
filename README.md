@@ -391,6 +391,16 @@ a que la versión esté en el espejo, la comprueba con `dotrino-update verify-np
 --repo owner/name` (medida de la release y firma de la forja; deja el `.tgz` comprobado en la
 carpeta actual) y publica en npm ese archivo, con OIDC.
 
+**Qué paquete publica un tag** lo dice `dotrino.release` del repo (`@dotrino/update/release`,
+`dotrino-update release-config <tag>`), y lo leen igual la forja y el puente:
+
+```json
+"dotrino": { "release": { "tags": { "v": ".", "agent-v": "agent" }, "check": "npm ci && …" } }
+```
+
+Por defecto `{ "v": "." }`: `v<versión>` publica el paquete de la raíz. Un repo sin `package.json`
+en la raíz lo pone en `dotrino.json` (`release`).
+
 Formato, firma, el espejo y lo que falta: [`docs/fuentes.md`](docs/fuentes.md).
 
 ## Instalar un binario

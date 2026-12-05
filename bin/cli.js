@@ -26,18 +26,25 @@
  * deja el `.tgz` comprobado en la carpeta actual; imprime su nombre. Es lo que usa el puente a
  * npm (el release.yml de GitHub que solo reenvía): publica ESE archivo y no otro.
  *   Sale con 0 si cuadra, 3 si todavía no está (aún se está publicando) y 1 si no cuadra.
+ *   Con `--tag <tag>` la release se busca en ese tag (por defecto `v<versión>`).
+ *
+ * `dotrino-update release-config <tag>` — qué paquete publica ese tag en el repo de la carpeta
+ * actual (src/release.js), en JSON. Lo usan la forja y el puente a npm. Sale con 3 si el tag no
+ * es de ninguna línea de release (no hay nada que publicar) y con 1 si la configuración no cuadra.
  */
 import fs from 'node:fs'
 import { buildIntegrity } from '../src/integrity.js'
 import { loadSources, signSources, generateSourcesKey, validateSources } from '../src/sources.js'
 import { buildMirror, uploadMirror } from '../src/mirror.js'
 import { verifyNpmPackage } from '../src/npm.js'
+import { releaseConfig } from '../src/release.js'
 import path from 'node:path'
 
 const USAGE = `usage: dotrino-update integrity <file.tgz>... > npm-integrity.json
        dotrino-update sources [keygen | sign <directory.json>]
        dotrino-update mirror [--repo R --tag T] [--lock F] [--release F]... [--index [--tag-prefix P]] [--base URL] [--upload s3://B] <x.tgz>...
-       dotrino-update verify-npm <pkg> <version> --repo owner/name`
+       dotrino-update verify-npm <pkg> <version> --repo owner/name [--tag T]
+       dotrino-update release-config <tag>`
 
 const [cmd, ...args] = process.argv.slice(2)
 /** @param {string} msg */
@@ -81,12 +88,15 @@ try {
     if (o.upload) console.error(`mirror: ${uploadMirror(files, { bucket: o.upload, log })} file(s) uploaded to ${o.upload}`)
     else for (const f of files) process.stdout.write(`${f.key}\t${f.body.length}\n`)
   } else if (cmd === 'verify-npm') {
-    const i = args.indexOf('--repo')
-    const repo = i >= 0 ? args[i + 1] : ''
-    const rest = args.filter((_, j) => j !== i && j !== i + 1)
-    if (!repo || rest.length !== 2) die(USAGE, 2)
+    /** @type {Record<string, string>} */
+    const o = {}
+    const rest = []
+    for (let i = 0; i < args.length; i++) {
+      if (args[i] === '--repo' || args[i] === '--tag') { o[args[i].slice(2)] = args[++i] || '' } else rest.push(args[i])
+    }
+    if (!o.repo || rest.length !== 2) die(USAGE, 2)
     const [pkg, version] = rest
-    const r = await verifyNpmPackage({ pkg, version, repo })
+    const r = await verifyNpmPackage({ pkg, version, repo: o.repo, ...(o.tag ? { tag: () => o.tag } : {}) })
     if (!r.ok) {
       // Lo que todavía no está (la release se está publicando) no es lo que no cuadra.
       const notYet = ['NO_INTEGRITY_FILE', 'INTEGRITY_UNREACHABLE', 'REGISTRY_UNREACHABLE', 'DOWNLOAD_FAILED'].includes(r.code)
@@ -97,6 +107,12 @@ try {
       fs.rmSync(r.dir, { recursive: true, force: true })
       console.error(`verify-npm: ${pkg}@${version} checks out (${r.integrity.slice(0, 20)}…, from ${r.registry})`)
       process.stdout.write(out + '\n')
+    }
+  } else if (cmd === 'release-config' && args.length === 1) {
+    try { process.stdout.write(JSON.stringify(releaseConfig({ tag: args[0] })) + '\n') } catch (e) {
+      // 3 = ese tag no es de ninguna línea de release: no es un fallo, no hay nada que publicar.
+      const err = /** @type {import('../src/types.js').Thrown} */ (e)
+      die(`dotrino-update release-config: ${err.message}`, err.code === 'release-no-line' ? 3 : 1)
     }
   } else {
     die(USAGE, 2)
