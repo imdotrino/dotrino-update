@@ -386,6 +386,11 @@ Para que haya algo en el espejo, la release corre `dotrino-update mirror` (el pa
 dependencias, la medida y la firma al bucket). En la forja lo hace `ci/release.sh` de
 `dotrino-forge`; los `release.yml` que quedan en GitHub Actions, con su firma de sigstore.
 
+**npm es una copia.** El `release.yml` de un repo que ya publica por la forja no compila: espera
+a que la versión esté en el espejo, la comprueba con `dotrino-update verify-npm <pkg> <versión>
+--repo owner/name` (medida de la release y firma de la forja; deja el `.tgz` comprobado en la
+carpeta actual) y publica en npm ese archivo, con OIDC.
+
 Formato, firma, el espejo y lo que falta: [`docs/fuentes.md`](docs/fuentes.md).
 
 ## Instalar un binario

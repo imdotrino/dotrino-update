@@ -20,15 +20,24 @@
  *                         [--upload s3://bucket] <x.tgz>…
  *   Sin --upload solo lista lo que subiría. --index escribe además el índice de la última
  *   release (`releases/<repo>/latest/release.json`), para actualizarse sin la API de GitHub.
+ *
+ * `dotrino-update verify-npm <pkg> <versión> --repo owner/name` — baja esa versión, la comprueba
+ * contra la medida de su release (y, si sale del mismo sitio, contra su firma: la de la forja) y
+ * deja el `.tgz` comprobado en la carpeta actual; imprime su nombre. Es lo que usa el puente a
+ * npm (el release.yml de GitHub que solo reenvía): publica ESE archivo y no otro.
+ *   Sale con 0 si cuadra, 3 si todavía no está (aún se está publicando) y 1 si no cuadra.
  */
 import fs from 'node:fs'
 import { buildIntegrity } from '../src/integrity.js'
 import { loadSources, signSources, generateSourcesKey, validateSources } from '../src/sources.js'
 import { buildMirror, uploadMirror } from '../src/mirror.js'
+import { verifyNpmPackage } from '../src/npm.js'
+import path from 'node:path'
 
 const USAGE = `usage: dotrino-update integrity <file.tgz>... > npm-integrity.json
        dotrino-update sources [keygen | sign <directory.json>]
-       dotrino-update mirror [--repo R --tag T] [--lock F] [--release F]... [--index [--tag-prefix P]] [--base URL] [--upload s3://B] <x.tgz>...`
+       dotrino-update mirror [--repo R --tag T] [--lock F] [--release F]... [--index [--tag-prefix P]] [--base URL] [--upload s3://B] <x.tgz>...
+       dotrino-update verify-npm <pkg> <version> --repo owner/name`
 
 const [cmd, ...args] = process.argv.slice(2)
 /** @param {string} msg */
@@ -71,6 +80,24 @@ try {
     const files = await buildMirror({ tarballs: o.tgz, releaseFiles: o.release, repo: o.repo, tag: o.tag, lock: o.lock || null, index: o.index, ...(o.tagPrefix ? { tagPrefix: o.tagPrefix } : {}), ...(o.base ? { base: o.base } : {}), log })
     if (o.upload) console.error(`mirror: ${uploadMirror(files, { bucket: o.upload, log })} file(s) uploaded to ${o.upload}`)
     else for (const f of files) process.stdout.write(`${f.key}\t${f.body.length}\n`)
+  } else if (cmd === 'verify-npm') {
+    const i = args.indexOf('--repo')
+    const repo = i >= 0 ? args[i + 1] : ''
+    const rest = args.filter((_, j) => j !== i && j !== i + 1)
+    if (!repo || rest.length !== 2) die(USAGE, 2)
+    const [pkg, version] = rest
+    const r = await verifyNpmPackage({ pkg, version, repo })
+    if (!r.ok) {
+      // Lo que todavía no está (la release se está publicando) no es lo que no cuadra.
+      const notYet = ['NO_INTEGRITY_FILE', 'INTEGRITY_UNREACHABLE', 'REGISTRY_UNREACHABLE', 'DOWNLOAD_FAILED'].includes(r.code)
+      die(`dotrino-update verify-npm: ${r.code}: ${r.reason}`, notYet ? 3 : 1)
+    } else {
+      const out = path.basename(r.file)
+      fs.copyFileSync(r.file, out)
+      fs.rmSync(r.dir, { recursive: true, force: true })
+      console.error(`verify-npm: ${pkg}@${version} checks out (${r.integrity.slice(0, 20)}…, from ${r.registry})`)
+      process.stdout.write(out + '\n')
+    }
   } else {
     die(USAGE, 2)
   }
