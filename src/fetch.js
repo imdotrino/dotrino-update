@@ -8,6 +8,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { isForgeSignature, verifyForgeSignature } from './forgesig.js'
+import { loadSources } from './sources.js'
 
 /**
  * @typedef {import('./types.js').ReleaseAsset} ReleaseAsset
@@ -111,34 +113,49 @@ export function bundlesOf (json) {
 
 /**
  * @param {string} file
- * @param {{ repo?: string, fetchImpl?: FetchLike, sigstore?: SigstoreLib | null, attestation?: string }} [options]
+ * @param {{ repo?: string, fetchImpl?: FetchLike, sigstore?: SigstoreLib | null, attestation?: string, releaseKeys?: Readonly<Record<string, string>> }} [options]
+ *   `releaseKeys`: las llaves de la forja (sin pasarlas, las del directorio de fuentes de esta máquina).
  *   `sigstore`: la librería ya cargada (`null` = no hay); sin pasarla se carga sola.
  *   `attestation`: la URL de la firma en el espejo (el `asset.attestation` de `latestVersion`).
  *   Se mira primero; si no se pudo leer, se pregunta a la API de GitHub, y si tampoco, no se
  *   instala y se dicen los dos motivos.
  * @returns {Promise<VerifyResult>}
  */
-export async function verifyArtifact (file, { repo, fetchImpl = fetch, sigstore = undefined, attestation } = {}) {
+export async function verifyArtifact (file, { repo, fetchImpl = fetch, sigstore = undefined, attestation, releaseKeys } = {}) {
   if (!repo) return { ok: false, reason: 'verifyArtifact: `repo` is required' }
-  const lib = sigstore === undefined ? await loadSigstore() : sigstore
-  if (!lib) {
-    return { ok: false, code: 'NO_VERIFIER', reason: 'the `sigstore` package is not installed, so the download cannot be verified. Reinstall this program' }
-  }
   const hash = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
   /** @type {string[]} */
   const why = []
-  /** @type {any[]} */
-  let bundles = []
-  // 1. La firma que está al lado del archivo en el espejo.
+  /** @type {any} */
+  let signed = null
+  // 1. La firma que está al lado del archivo en el espejo: un sobre de la forja
+  // (`<archivo>.sig.json`) o un bundle de sigstore (`<archivo>.sigstore.json`).
   if (attestation) {
     try {
       const r = await fetchImpl(attestation, { headers: { 'user-agent': 'dotrino-update' } })
       if (!r.ok) throw new Error(`answered ${r.status}`)
-      bundles = bundlesOf(await r.json())
-      if (!bundles.length) throw new Error('is not a sigstore bundle')
-    } catch (e) { why.push(`${hostOf(attestation)}: ${/** @type {Error} */ (e).message}`) }
+      signed = await r.json()
+      if (!isForgeSignature(signed) && !bundlesOf(signed).length) throw new Error('is neither a forge signature nor a sigstore bundle')
+    } catch (e) { signed = null; why.push(`${hostOf(attestation)}: ${/** @type {Error} */ (e).message}`) }
   }
-  // 2. La de GitHub, por el hash, sin credenciales.
+  // LA FORJA: se comprueba con las llaves del directorio de fuentes, sin sigstore ni GitHub.
+  if (isForgeSignature(signed)) {
+    let keys = releaseKeys
+    if (!keys) {
+      try { keys = loadSources().sources.releaseKeys } catch (e) {
+        return { ok: false, code: 'SOURCES_UNREADABLE', reason: /** @type {Error} */ (e).message }
+      }
+    }
+    const v = verifyForgeSignature(signed, { sha256: hash, repo, keys: keys || {} })
+    return v.ok ? { ok: true, out: v.out } : { ok: false, code: 'BAD_SIGNATURE', reason: v.reason }
+  }
+  const lib = sigstore === undefined ? await loadSigstore() : sigstore
+  if (!lib) {
+    return { ok: false, code: 'NO_VERIFIER', reason: 'the `sigstore` package is not installed, so the download cannot be verified. Reinstall this program' }
+  }
+  /** @type {any[]} */
+  let bundles = signed ? bundlesOf(signed) : []
+  // 2. La de GitHub, por el hash, sin credenciales (lo publicado antes de la forja).
   if (!bundles.length) {
     try {
       const r = await fetchImpl(`https://api.github.com/repos/${repo}/attestations/sha256:${hash}`, {

@@ -44,18 +44,20 @@ export function loadSigstore(): Promise<SigstoreLib | null>;
 export function bundlesOf(json: any): any[];
 /**
  * @param {string} file
- * @param {{ repo?: string, fetchImpl?: FetchLike, sigstore?: SigstoreLib | null, attestation?: string }} [options]
+ * @param {{ repo?: string, fetchImpl?: FetchLike, sigstore?: SigstoreLib | null, attestation?: string, releaseKeys?: Readonly<Record<string, string>> }} [options]
+ *   `releaseKeys`: las llaves de la forja (sin pasarlas, las del directorio de fuentes de esta máquina).
  *   `sigstore`: la librería ya cargada (`null` = no hay); sin pasarla se carga sola.
  *   `attestation`: la URL de la firma en el espejo (el `asset.attestation` de `latestVersion`).
  *   Se mira primero; si no se pudo leer, se pregunta a la API de GitHub, y si tampoco, no se
  *   instala y se dicen los dos motivos.
  * @returns {Promise<VerifyResult>}
  */
-export function verifyArtifact(file: string, { repo, fetchImpl, sigstore, attestation }?: {
+export function verifyArtifact(file: string, { repo, fetchImpl, sigstore, attestation, releaseKeys }?: {
     repo?: string;
     fetchImpl?: FetchLike;
     sigstore?: SigstoreLib | null;
     attestation?: string;
+    releaseKeys?: Readonly<Record<string, string>>;
 }): Promise<VerifyResult>;
 /**
  * ¿Alguno de estos bundles de sigstore es una procedencia de compilación de ESE sha256, firmada

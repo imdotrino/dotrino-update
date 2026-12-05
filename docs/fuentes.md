@@ -42,6 +42,7 @@ buscar, y nada más.
 | `packages` | lo que cambia para una pieza, por paquete o `owner/repo`. Lo que no dice, lo pone `default` |
 | `directory` | dónde leer la versión siguiente de este directorio |
 | `seq` | sube en cada versión; uno menor o igual no se acepta |
+| `releaseKeys` | opcional: llaves de la forja (kid → SPKI DER base64, ECDSA P-256) con las que valen los `<archivo>.sig.json` (`@dotrino/update/forgesig`) |
 
 Publicado va firmado: `{ "kid": "k-…", "payload": "<el JSON en texto>", "sig": "<Ed25519, base64>" }`.
 Se firma el texto exacto, así no hace falta canonicalizar el JSON.
@@ -168,10 +169,14 @@ El índice lo escribe `dotrino-update mirror --index` (`--tag-prefix` en un repo
 productos), con los binarios y sus `.sigstore.json` como `--release`. Solo sube: una versión igual o
 más vieja, o una prerelease, no lo tocan.
 
-## Estado (2026-11-17)
+## Estado (2026-12-05)
 
-- **Directorio publicado: `seq` 2.** `default` = npmjs y GitHub primero, el espejo detrás. Una pieza
-  con `@dotrino/update` ≥ 0.11.0 lo recoge sola en su vuelta diaria.
+- **Directorio incorporado en el código (0.14.0): `seq` 4.** npmjs y después el espejo para npm; el
+  espejo primero y GitHub detrás para las releases; `releaseKeys` con la llave de KMS de la forja
+  (`kms-7203a45e2a71`). El publicado en el espejo sigue en `seq` 2 hasta que el dueño firme el 4
+  (mismo contenido).
+- **La forja publica las releases** (`dotrino-forge/ci/release.sh`, con un tag `v*`): paquete al
+  espejo firmado con KMS y después, como puente, a npmjs.
 - **Rellenan el espejo en cada release:** `dotrino-update` (comprobado: la 0.12.1 se subió sola) y,
   desde su próximo tag, content, expenses-agent, ia, models, remote-desktop, sealers, terminal y
   tunnel. Las librerías `@dotrino/*` no llevan el paso: entran como dependencias de esos servicios,

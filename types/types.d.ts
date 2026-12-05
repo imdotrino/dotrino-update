@@ -137,7 +137,7 @@ export interface DownloadOptions {
 
 export type VerifyResult =
   | { ok: true, out: string }
-  | { ok: false, code?: 'NO_VERIFIER' | 'NO_ATTESTATION' | 'BAD_SIGNATURE', reason: string }
+  | { ok: false, code?: 'NO_VERIFIER' | 'NO_ATTESTATION' | 'BAD_SIGNATURE' | 'SOURCES_UNREADABLE', reason: string }
 
 /** `npm-integrity.json`. */
 export interface IntegrityFile {
@@ -247,6 +247,18 @@ export interface SourcesDirectory {
   packages: Readonly<Record<string, SourcesEntry>>
   /** Dónde leer la versión siguiente de este directorio. */
   directory: readonly string[]
+  /** Llaves de la forja (`@dotrino/update/forgesig`): kid → SPKI DER base64 (ECDSA P-256). */
+  releaseKeys?: Readonly<Record<string, string>>
+}
+
+/** Lo firmado en un `<archivo>.sig.json` de la forja. */
+export interface ForgeSignaturePayload {
+  v: 1
+  repo: string
+  tag: string
+  file: string
+  sha256: string
+  signed: string
 }
 
 /** Un directorio firmado: la firma (Ed25519, base64) es del texto exacto de `payload`. */

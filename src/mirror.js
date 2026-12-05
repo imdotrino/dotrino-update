@@ -20,7 +20,8 @@
  *                                    que lee `latestVersion` con source 'github' en un espejo)
  *
  * EL ÍNDICE solo sube: si el espejo ya nombra una versión igual o más nueva, no se toca. Una
- * prerelease (`v1.2.3-rc.1`) no entra. La firma de un archivo es `<archivo>.sigstore.json`
+ * prerelease (`v1.2.3-rc.1`) no entra. La firma de un archivo es `<archivo>.sig.json` (la forja)
+ * o `<archivo>.sigstore.json` (lo de antes, de GitHub Actions)
  * en la misma carpeta, y el índice la nombra (`attestation`) para que se verifique sin la API
  * de GitHub.
  *
@@ -39,6 +40,7 @@ import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { integrityOf, manifestOfTarball } from './integrity.js'
 import { indexTag, INDEX_FILE } from './index.js'
+import { FORGE_SIG_SUFFIX } from './forgesig.js'
 
 export const MIRROR_BASE = 'https://dotrino-deps.s3.amazonaws.com'
 export const UPSTREAM = 'https://registry.npmjs.org'
@@ -219,11 +221,14 @@ export async function buildMirror ({
       if (current && compareVersions(String(current.version || '0.0.0'), version) >= 0) log(`mirror: the index already names ${current.version}: left as it is`)
       else {
         const names = releaseFiles.map((f) => path.basename(f))
-        const assets = names.filter((n) => !n.endsWith('.sigstore.json')).map((name) => {
+        const isSig = (/** @type {string} */ n) => n.endsWith('.sigstore.json') || n.endsWith(FORGE_SIG_SUFFIX)
+        const assets = names.filter((n) => !isSig(n)).map((name) => {
           const f = /** @type {string} */ (releaseFiles.find((x) => path.basename(x) === name))
           /** @type {{ name: string, size: number, attestation?: string }} */
           const a = { name, size: readFile(f).length }
-          if (names.includes(`${name}.sigstore.json`)) a.attestation = `${name}.sigstore.json`
+          // La firma de la forja (`<archivo>.sig.json`) primero; la de sigstore es la de antes.
+          if (names.includes(`${name}${FORGE_SIG_SUFFIX}`)) a.attestation = `${name}${FORGE_SIG_SUFFIX}`
+          else if (names.includes(`${name}.sigstore.json`)) a.attestation = `${name}.sigstore.json`
           return a
         })
         const body = { v: 1, repo, tag: t, version, published: now().toISOString(), assets }

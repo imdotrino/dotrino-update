@@ -23,7 +23,7 @@ const tmpHome = () => fs.mkdtempSync(path.join(os.tmpdir(), 'upd-src-'))
 const MIRROR = 'https://deps.example.com/npm'
 
 /** El directorio del código, con `proxy` movido a otro registro. */
-const moved = (seq = 2) => ({
+const moved = (seq = 5) => ({
   ...BUILTIN_SOURCES,
   seq,
   issued: '2026-11-18T00:00:00Z',
@@ -32,9 +32,9 @@ const moved = (seq = 2) => ({
 })
 const builtinWithDir = { ...BUILTIN_SOURCES, directory: ['https://deps.example.com/sources.json'] }
 
-test('por defecto: paquetes en npmjs; releases primero en el espejo propio y después en GitHub', () => {
+test('por defecto: paquetes en npmjs y después en el espejo; releases primero en el espejo propio y después en GitHub', () => {
   const w = sourcesFor(BUILTIN_SOURCES, { pkg: '@dotrino/proxy' })
-  assert.deepEqual(w.npm, ['https://registry.npmjs.org'])
+  assert.deepEqual(w.npm, ['https://registry.npmjs.org', 'https://dotrino-deps.s3.amazonaws.com/npm'])
   assert.deepEqual(releaseUrls(w.releases, { repo: 'imdotrino/x', tag: 'v1.0.0', file: 'npm-integrity.json' }),
     ['https://dotrino-deps.s3.amazonaws.com/releases/imdotrino/x/v1.0.0/npm-integrity.json',
       'https://github.com/imdotrino/x/releases/download/v1.0.0/npm-integrity.json'])
@@ -43,14 +43,14 @@ test('por defecto: paquetes en npmjs; releases primero en el espejo propio y des
 test('una pieza movida busca en su sitio; las demás, en el de siempre', () => {
   const d = moved()
   assert.deepEqual(sourcesFor(d, { pkg: '@dotrino/proxy' }).npm, [MIRROR])
-  assert.deepEqual(sourcesFor(d, { pkg: '@dotrino/geo' }).npm, ['https://registry.npmjs.org'])
+  assert.deepEqual(sourcesFor(d, { pkg: '@dotrino/geo' }).npm, BUILTIN_SOURCES.default.npm)
   // lo que la entrada no dice, lo pone default
   assert.deepEqual(sourcesFor(d, { pkg: '@dotrino/proxy' }).releases, BUILTIN_SOURCES.default.releases)
 })
 
 test('la firma: se abre con la llave, y cualquier cambio la rompe', () => {
   const env = signSources(moved(), { privateKey: key.privateKey, kid: key.kid })
-  assert.equal(openSources(env, { keys }).seq, 2)
+  assert.equal(openSources(env, { keys }).seq, 5)
   const tampered = { ...env, payload: env.payload.replace('deps.example.com', 'evil.example.com') }
   assert.throws(() => openSources(tampered, { keys }), { code: 'sources-bad-signature' })
   assert.throws(() => openSources(env, { keys: {} }), { code: 'sources-unknown-key' })
@@ -80,10 +80,10 @@ test('un directorio con seq igual o menor no se acepta (nadie devuelve uno viejo
   const home = tmpHome()
   const env = {}
   const fetchFor = (d) => async () => ({ ok: true, json: async () => signSources(d, { privateKey: key.privateKey, kid: key.kid }) })
-  await refreshSources({ home, env, keys, builtin: builtinWithDir, fetchImpl: fetchFor(moved(5)) })
-  const r = await refreshSources({ home, env, keys, builtin: builtinWithDir, fetchImpl: fetchFor({ ...BUILTIN_SOURCES, seq: 3, directory: ['https://deps.example.com/sources.json'] }) })
+  await refreshSources({ home, env, keys, builtin: builtinWithDir, fetchImpl: fetchFor(moved(7)) })
+  const r = await refreshSources({ home, env, keys, builtin: builtinWithDir, fetchImpl: fetchFor({ ...BUILTIN_SOURCES, seq: 6, directory: ['https://deps.example.com/sources.json'] }) })
   assert.deepEqual([r.ok, r.ok && r.updated], [true, false])
-  assert.equal(loadSources({ home, env, keys, builtin: builtinWithDir }).sources.seq, 5)
+  assert.equal(loadSources({ home, env, keys, builtin: builtinWithDir }).sources.seq, 7)
 })
 
 test('no poder refrescar NO es «no hay nada nuevo»', async () => {
@@ -180,6 +180,6 @@ test('la privada firma igual en DER base64 (el cajón) que en PEM', async () => 
   const crypto = await import('node:crypto')
   const pem = crypto.createPrivateKey({ key: Buffer.from(key.privateKey, 'base64'), format: 'der', type: 'pkcs8' }).export({ format: 'pem', type: 'pkcs8' })
   for (const privateKey of [key.privateKey, pem]) {
-    assert.equal(openSources(signSources(moved(), { privateKey, kid: key.kid }), { keys }).seq, 2)
+    assert.equal(openSources(signSources(moved(), { privateKey, kid: key.kid }), { keys }).seq, 5)
   }
 })

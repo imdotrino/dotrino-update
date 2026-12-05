@@ -44,6 +44,7 @@ import { integrityOf, INTEGRITY_FILE } from './integrity.js'
 import { getJson } from './http.js'
 import { loadSources, refreshSources, sourcesFor, releaseUrls } from './sources.js'
 import { loadSigstore, verifyBundles } from './fetch.js'
+import { FORGE_SIG_SUFFIX, verifyForgeSignature } from './forgesig.js'
 import crypto from 'node:crypto'
 
 /**
@@ -262,7 +263,9 @@ export async function verifyNpmPackage ({ pkg, version, repo, tag = DEFAULT_TAG,
   // DÓNDE ESTÁ CADA COSA LO DICE EL DIRECTORIO (`./sources.js`): por defecto npmjs y las
   // releases de GitHub; otro sitio si el dueño movió la pieza.
   let where
-  try { where = sourcesFor(sources || loadSources({ home, env }).sources, { pkg, repo }) } catch (e) {
+  /** @type {import('./types.js').SourcesDirectory} */
+  let dir0
+  try { dir0 = sources || loadSources({ home, env }).sources; where = sourcesFor(dir0, { pkg, repo }) } catch (e) {
     return fail('SOURCES_UNREADABLE', /** @type {Error} */ (e).message)
   }
 
@@ -323,20 +326,33 @@ export async function verifyNpmPackage ({ pkg, version, repo, tag = DEFAULT_TAG,
     // el paquete y su medida salen del mismo bucket. La firma de sigstore la hizo el workflow
     // del repo y vale venga de donde venga; sin ella no se instala.
     if (new URL(tarball).host === measuredHost) {
-      const lib = sigstore === undefined ? await loadSigstore() : sigstore
-      if (!lib) { rm(dir); return fail('SINGLE_CHANNEL', `${pkg}@${version} and its measurement both come from ${measuredHost}, and the \`sigstore\` package is not installed to check its signature`) }
       // El nombre que le da `npm pack` (`dotrino-x-1.2.3.tgz`), que es el que lleva la firma en la
       // release y en el espejo; el del registro (`x-1.2.3.tgz`) es otro.
-      const sigName = `${pkg.replace(/^@/, '').replace('/', '-')}-${version}.tgz.sigstore.json`
-      let bundle = null
-      for (const url of releaseUrls(where.releases, { repo, tag: tagName, file: sigName })) {
-        const r = await getJson(url, { fetchImpl, timeoutMs: 20_000, headers: { 'user-agent': 'dotrino-update' } })
-        if (r.ok) { bundle = r.body; break }
-      }
-      if (!bundle) { rm(dir); return fail('SINGLE_CHANNEL', `${pkg}@${version} and its measurement both come from ${measuredHost}, and no signature (${sigName}) was found`) }
+      const base = `${pkg.replace(/^@/, '').replace('/', '-')}-${version}.tgz`
       const sha256 = crypto.createHash('sha256').update(bytes).digest('hex')
-      const v = await verifyBundles([bundle], { sha256, repo, lib })
-      if (!v.ok) { rm(dir); return fail('BAD_SIGNATURE', v.reason) }
+      // La forja (`./forgesig.js`): con las llaves del directorio, sin sigstore.
+      let forgeSig = null
+      for (const url of releaseUrls(where.releases, { repo, tag: tagName, file: base + FORGE_SIG_SUFFIX })) {
+        const r = await getJson(url, { fetchImpl, timeoutMs: 20_000, headers: { 'user-agent': 'dotrino-update' } })
+        if (r.ok) { forgeSig = r.body; break }
+      }
+      if (forgeSig) {
+        const v = verifyForgeSignature(forgeSig, { sha256, repo, keys: dir0.releaseKeys || {} })
+        if (!v.ok) { rm(dir); return fail('BAD_SIGNATURE', v.reason) }
+      } else {
+        // Lo publicado antes de la forja: la atestación de sigstore del workflow de GitHub.
+        const lib = sigstore === undefined ? await loadSigstore() : sigstore
+        if (!lib) { rm(dir); return fail('SINGLE_CHANNEL', `${pkg}@${version} and its measurement both come from ${measuredHost}, it has no forge signature, and the \`sigstore\` package is not installed to check its signature`) }
+        const sigName = `${base}.sigstore.json`
+        let bundle = null
+        for (const url of releaseUrls(where.releases, { repo, tag: tagName, file: sigName })) {
+          const r = await getJson(url, { fetchImpl, timeoutMs: 20_000, headers: { 'user-agent': 'dotrino-update' } })
+          if (r.ok) { bundle = r.body; break }
+        }
+        if (!bundle) { rm(dir); return fail('SINGLE_CHANNEL', `${pkg}@${version} and its measurement both come from ${measuredHost}, and no signature (${base}${FORGE_SIG_SUFFIX} or ${sigName}) was found`) }
+        const v = await verifyBundles([bundle], { sha256, repo, lib })
+        if (!v.ok) { rm(dir); return fail('BAD_SIGNATURE', v.reason) }
+      }
     }
     fs.writeFileSync(file, bytes, { mode: 0o600 })
     return { ok: true, file, dir, integrity: got, registry }

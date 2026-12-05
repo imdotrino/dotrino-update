@@ -22,7 +22,7 @@ baja **se comprueba antes de tocar el disco**; si no se puede comprobar, no se i
 | | Quién lo dispara | Qué lo protege |
 |---|---|---|
 | **Mirar** (`checkForUpdate`, `watchForUpdate`) | la pieza, sola, una vez al día | es una lectura |
-| **Traer un binario** (`fetchVerified`) | el producto | atestación de sigstore del release |
+| **Traer un binario** (`fetchVerified`) | el producto | firma de la forja (KMS) o, lo de antes, atestación de sigstore |
 | **Actualizarse por npm** (`./npm`) | la pieza, sola (decisión del dueño, 2026-10-08) | el tarball de npm tiene que cuadrar con lo que midió la release de su repo; y aprobación, si esa instancia la encendió |
 
 ## Mirar
@@ -69,8 +69,14 @@ const v = await fetchVerified(asset, { repo: 'imdotrino/dotrino-vault' })
 if (!v.ok) { console.error(v.reason); process.exit(1) }   // NO se instala nada
 ```
 
-La verificación contrasta el archivo con la atestación de sigstore que el `release.yml` deja
-al construir: firma válida de GitHub Actions, un workflow de ese repo y el sha256 de este
+**Lo que publica la forja** (`dotrino-forge`, desde 2026-12-05, sin GitHub) lleva al lado
+`<archivo>.sig.json`: un sobre `{ kid, payload, sig }` firmado con una llave P-256 de AWS KMS que
+solo usa el CI. Vale si la llave está en `releaseKeys` del directorio de fuentes (que firma el
+dueño), si la firma cuadra, y si `repo` y `sha256` son los de este archivo. Para eso no hace falta
+`sigstore` ni la API de GitHub (`@dotrino/update/forgesig`).
+
+Lo publicado antes, por GitHub Actions, se contrasta con la atestación de sigstore que el
+`release.yml` dejaba al construir: firma válida de GitHub Actions, un workflow de ese repo y el sha256 de este
 archivo. Se hace aquí, con la librería [`sigstore`](https://www.npmjs.com/package/sigstore)
 (JavaScript puro): **no hace falta `gh`** ni iniciar sesión en GitHub (dueño, 2026-10-13; antes
 se llamaba a `gh attestation verify` y una máquina con un `gh` anterior a la 2.49 no podía
@@ -376,8 +382,9 @@ dotrino-update sources                   # el que manda en esta máquina, y de d
 DOTRINO_SOURCES=./mio.json mi-servicio   # fijarlo a mano en una máquina (sin firma)
 ```
 
-Para que haya algo en el espejo, cada `release.yml` corre `dotrino-update mirror` (el paquete, sus
-dependencias, la medida y la firma de sigstore al bucket, con credenciales OIDC).
+Para que haya algo en el espejo, la release corre `dotrino-update mirror` (el paquete, sus
+dependencias, la medida y la firma al bucket). En la forja lo hace `ci/release.sh` de
+`dotrino-forge`; los `release.yml` que quedan en GitHub Actions, con su firma de sigstore.
 
 Formato, firma, el espejo y lo que falta: [`docs/fuentes.md`](docs/fuentes.md).
 

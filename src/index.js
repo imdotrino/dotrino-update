@@ -201,7 +201,7 @@ async function latestFromGithub ({ repo, tagPrefix, opts }) {
 
 /**
  * La última release según el índice de un espejo. Cada archivo se baja del MISMO espejo, y
- * su firma (`<archivo>.sigstore.json`) también: lo que se baja se verifica igual venga de
+ * su firma (`<archivo>.sig.json` de la forja, o el `.sigstore.json` de antes) también: lo que se baja se verifica igual venga de
  * donde venga (`./fetch`), así que el espejo dice dónde, no qué.
  * @param {string} template
  * @param {{ repo: string, tagPrefix?: string, opts: any }} args

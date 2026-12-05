@@ -59,10 +59,11 @@ export const SOURCES_FILE = 'sources.json'
  */
 export const BUILTIN_SOURCES = Object.freeze({
   v: 1,
-  seq: 1,
-  issued: '2026-11-17T00:00:00Z',
+  // Igual que el directorio publicado con la misma seq (sources.json en el espejo).
+  seq: 4,
+  issued: '2026-12-05T18:00:00Z',
   default: Object.freeze({
-    npm: Object.freeze(['https://registry.npmjs.org']),
+    npm: Object.freeze(['https://registry.npmjs.org', 'https://dotrino-deps.s3.amazonaws.com/npm']),
     // El espejo propio primero (dueño, 2026-12-05: salir de GitHub y npm). La API de GitHub sin
     // credenciales da 60 consultas por hora por IP, y una IP compartida se queda sin ellas.
     releases: Object.freeze([
@@ -72,7 +73,12 @@ export const BUILTIN_SOURCES = Object.freeze({
   }),
   packages: Object.freeze({}),
   // El espejo propio (S3, decisión del dueño 2026-11-17). Aquí se publica cada versión firmada.
-  directory: Object.freeze(['https://dotrino-deps.s3.amazonaws.com/sources.json'])
+  directory: Object.freeze(['https://dotrino-deps.s3.amazonaws.com/sources.json']),
+  // Las llaves con las que firma la forja lo que publica (`./forgesig.js`): kid → SPKI DER base64.
+  // La de AWS KMS `alias/dotrino-release` (2026-12-05), que solo puede usar el CI de la forja.
+  releaseKeys: Object.freeze({
+    'kms-7203a45e2a71': 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJHAN3pi0d0xI+gZPdiJbg1YwpFXbepjXlEWnPBlE7b6rQa6dEHZFcRkm1EUzfxFP24du+PpvdUFXC/vc/1xM7w=='
+  })
 })
 
 /**
@@ -138,6 +144,13 @@ export function validateSources (d) {
   for (const [name, entry] of Object.entries(s.packages)) checkEntry(entry, `packages[${name}]`)
   checkList(s.directory, 'directory')
   if (!Array.isArray(s.directory)) throw fail('sources: directory must be a list', 'sources-invalid')
+  // Opcional (un directorio anterior a la forja no lo trae): kid → SPKI DER base64 de una P-256.
+  if (s.releaseKeys !== undefined) {
+    if (!s.releaseKeys || typeof s.releaseKeys !== 'object' || Array.isArray(s.releaseKeys)) throw fail('sources: releaseKeys must be an object', 'sources-invalid')
+    for (const [kid, spki] of Object.entries(s.releaseKeys)) {
+      if (typeof spki !== 'string' || !/^[A-Za-z0-9+/]+=*$/.test(spki)) throw fail(`sources: releaseKeys[${kid}] must be a base64 public key`, 'sources-invalid')
+    }
+  }
   return /** @type {import('./types.js').SourcesDirectory} */ (s)
 }
 
