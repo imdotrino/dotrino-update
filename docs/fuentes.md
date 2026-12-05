@@ -173,8 +173,7 @@ más vieja, o una prerelease, no lo tocan.
 
 - **Directorio incorporado en el código (0.14.0): `seq` 4.** npmjs y después el espejo para npm; el
   espejo primero y GitHub detrás para las releases; `releaseKeys` con la llave de KMS de la forja
-  (`kms-7203a45e2a71`). El publicado en el espejo sigue en `seq` 2 hasta que el dueño firme el 4
-  (mismo contenido).
+  (`kms-7203a45e2a71`). **El publicado en el espejo es el mismo `seq` 4** (firmado el 2026-12-05).
 - **La forja publica las releases** (`dotrino-forge/ci/release.sh`, con un tag `v*`): paquete al
   espejo firmado con KMS y después, como puente, a npmjs.
 - **Rellenan el espejo en cada release:** `dotrino-update` (comprobado: la 0.12.1 se subió sola) y,
