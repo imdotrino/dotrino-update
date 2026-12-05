@@ -270,6 +270,8 @@ export interface SignedSources {
 
 /** Lo que publica un tag (`@dotrino/update/release`). */
 export interface ReleaseLine {
+  /** `npm`: un paquete; `assets`: los archivos que deja `build` (binarios), sin npm. */
+  kind: 'npm' | 'assets'
   tag: string
   /** El prefijo que casó (`v`, `agent-v`…). */
   prefix: string
@@ -279,4 +281,8 @@ export interface ReleaseLine {
   version: string
   /** `dotrino.release.check`, o '' (las comprobaciones por defecto). */
   check: string
+  /** Solo `assets`: lo que compila y deja los archivos en `assets` (desde la raíz). */
+  build: string
+  /** Solo `assets`: la carpeta de los archivos a publicar, relativa a la raíz. */
+  assets: string
 }

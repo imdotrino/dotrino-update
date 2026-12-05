@@ -16,7 +16,7 @@ function repo (files) {
 
 test('por defecto: v<versión> publica el paquete de la raíz', () => {
   const dir = repo({ 'package.json': { name: '@dotrino/x', version: '1.2.3' } })
-  assert.deepEqual(releaseConfig({ dir, tag: 'v1.2.3' }), { tag: 'v1.2.3', prefix: 'v', dir: '.', name: '@dotrino/x', version: '1.2.3', check: '' })
+  assert.deepEqual(releaseConfig({ dir, tag: 'v1.2.3' }), { kind: 'npm', tag: 'v1.2.3', prefix: 'v', dir: '.', name: '@dotrino/x', version: '1.2.3', check: '', build: '', assets: '' })
   assert.throws(() => releaseConfig({ dir, tag: 'v1.2.4' }), { code: 'release-version-mismatch' })
   assert.throws(() => releaseConfig({ dir, tag: 'agent-v1.2.3' }), { code: 'release-no-line' })
 })
@@ -41,4 +41,14 @@ test('privado, carpeta fuera del repo o configuración rara: se para', () => {
   assert.throws(() => releaseConfig({ dir: repo({ 'package.json': { name: 'x', version: '1.0.0', dotrino: { release: { tags: { v: '../otro' } } } } }), tag: 'v1.0.0' }), { code: 'release-bad-config' })
   assert.throws(() => releaseConfig({ dir: repo({ 'package.json': { name: 'x', version: '1.0.0', dotrino: { release: [] } } }), tag: 'v1.0.0' }), { code: 'release-bad-config' })
   assert.throws(() => releaseConfig({ dir: repo({ 'package.json': { name: 'x', version: '1.0.0', dotrino: { release: { tags: { v: 'nada' } } } } }), tag: 'v1.0.0' }), { code: 'release-no-package' })
+})
+
+test('binarios: con build, la línea publica los archivos de assets y la versión es la del tag', () => {
+  const dir = repo({ 'dotrino.json': { release: { build: 'cargo build --release' } } })
+  assert.deepEqual(releaseConfig({ dir, tag: 'v0.4.1' }), { kind: 'assets', tag: 'v0.4.1', prefix: 'v', dir: '.', name: '', version: '0.4.1', check: '', build: 'cargo build --release', assets: 'dist' })
+  assert.throws(() => releaseConfig({ dir, tag: 'v0.4' }), { code: 'release-no-line' })
+  assert.equal(releaseConfig({ dir: repo({ 'dotrino.json': { release: { build: 'x', assets: 'out' } } }), tag: 'v1.0.0' }).assets, 'out')
+  assert.throws(() => releaseConfig({ dir: repo({ 'dotrino.json': { release: { build: 'x', assets: '../fuera' } } }), tag: 'v1.0.0' }), { code: 'release-bad-config' })
+  assert.throws(() => releaseConfig({ dir: repo({ 'dotrino.json': { release: { assets: 'dist' } } }), tag: 'v1.0.0' }), { code: 'release-bad-config' })
+  assert.throws(() => releaseConfig({ dir: repo({ 'dotrino.json': { release: { build: '' } } }), tag: 'v1.0.0' }), { code: 'release-bad-config' })
 })

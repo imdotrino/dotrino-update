@@ -401,6 +401,14 @@ carpeta actual) y publica en npm ese archivo, con OIDC.
 Por defecto `{ "v": "." }`: `v<versión>` publica el paquete de la raíz. Un repo sin `package.json`
 en la raíz lo pone en `dotrino.json` (`release`).
 
+**Binarios** (0.16.0): con `build`, la línea no es un paquete sino los archivos que `build` deja en
+`assets` (por defecto `dist`); la versión es la del tag y `release-config` devuelve
+`kind: "assets"`. La forja los firma y los sube al espejo como release; el puente a npm los salta.
+
+```json
+"release": { "build": "cargo test --locked && cargo build --release --locked && …", "assets": "dist" }
+```
+
 Formato, firma, el espejo y lo que falta: [`docs/fuentes.md`](docs/fuentes.md).
 
 ## Instalar un binario
