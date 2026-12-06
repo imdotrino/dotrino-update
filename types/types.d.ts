@@ -285,4 +285,6 @@ export interface ReleaseLine {
   build: string
   /** Solo `assets`: la carpeta de los archivos a publicar, relativa a la raíz. */
   assets: string
+  /** Solo `assets`: lo que se compila en otra máquina, por plataforma (`macos`, `windows`). */
+  native: { macos?: string, windows?: string }
 }

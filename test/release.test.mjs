@@ -16,7 +16,7 @@ function repo (files) {
 
 test('por defecto: v<versión> publica el paquete de la raíz', () => {
   const dir = repo({ 'package.json': { name: '@dotrino/x', version: '1.2.3' } })
-  assert.deepEqual(releaseConfig({ dir, tag: 'v1.2.3' }), { kind: 'npm', tag: 'v1.2.3', prefix: 'v', dir: '.', name: '@dotrino/x', version: '1.2.3', check: '', build: '', assets: '' })
+  assert.deepEqual(releaseConfig({ dir, tag: 'v1.2.3' }), { kind: 'npm', tag: 'v1.2.3', prefix: 'v', dir: '.', name: '@dotrino/x', version: '1.2.3', check: '', build: '', assets: '', native: {} })
   assert.throws(() => releaseConfig({ dir, tag: 'v1.2.4' }), { code: 'release-version-mismatch' })
   assert.throws(() => releaseConfig({ dir, tag: 'agent-v1.2.3' }), { code: 'release-no-line' })
 })
@@ -45,10 +45,27 @@ test('privado, carpeta fuera del repo o configuración rara: se para', () => {
 
 test('binarios: con build, la línea publica los archivos de assets y la versión es la del tag', () => {
   const dir = repo({ 'dotrino.json': { release: { build: 'cargo build --release' } } })
-  assert.deepEqual(releaseConfig({ dir, tag: 'v0.4.1' }), { kind: 'assets', tag: 'v0.4.1', prefix: 'v', dir: '.', name: '', version: '0.4.1', check: '', build: 'cargo build --release', assets: 'dist' })
+  assert.deepEqual(releaseConfig({ dir, tag: 'v0.4.1' }), { kind: 'assets', tag: 'v0.4.1', prefix: 'v', dir: '.', name: '', version: '0.4.1', check: '', build: 'cargo build --release', assets: 'dist', native: {} })
   assert.throws(() => releaseConfig({ dir, tag: 'v0.4' }), { code: 'release-no-line' })
   assert.equal(releaseConfig({ dir: repo({ 'dotrino.json': { release: { build: 'x', assets: 'out' } } }), tag: 'v1.0.0' }).assets, 'out')
   assert.throws(() => releaseConfig({ dir: repo({ 'dotrino.json': { release: { build: 'x', assets: '../fuera' } } }), tag: 'v1.0.0' }), { code: 'release-bad-config' })
   assert.throws(() => releaseConfig({ dir: repo({ 'dotrino.json': { release: { assets: 'dist' } } }), tag: 'v1.0.0' }), { code: 'release-bad-config' })
   assert.throws(() => releaseConfig({ dir: repo({ 'dotrino.json': { release: { build: '' } } }), tag: 'v1.0.0' }), { code: 'release-bad-config' })
+})
+
+test('línea como objeto: lo suyo, native por plataforma, y lo de arriba por defecto', () => {
+  const dir = repo({
+    'package.json': { name: 'terminal', version: '1.0.0', private: true, dotrino: { release: { check: 'npm ci', tags: {
+      'agent-v': 'agent',
+      'desktop-v': { dir: 'desktop', build: 'cargo build', assets: 'desktop/dist', native: { macos: 'sh mac.sh', windows: 'pwsh win.ps1' } }
+    } } } },
+    'agent/package.json': { name: '@dotrino/terminal-agent', version: '0.9.0' }
+  })
+  const d = releaseConfig({ dir, tag: 'desktop-v0.3.0' })
+  assert.deepEqual(d, { kind: 'assets', tag: 'desktop-v0.3.0', prefix: 'desktop-v', dir: 'desktop', name: '', version: '0.3.0', check: 'npm ci', build: 'cargo build', assets: 'desktop/dist', native: { macos: 'sh mac.sh', windows: 'pwsh win.ps1' } })
+  assert.equal(releaseConfig({ dir, tag: 'agent-v0.9.0' }).kind, 'npm')
+  // Solo native, sin build en Linux: también es de binarios.
+  assert.equal(releaseConfig({ dir: repo({ 'dotrino.json': { release: { tags: { v: { native: { macos: 'x' } } } } } }), tag: 'v1.0.0' }).kind, 'assets')
+  assert.throws(() => releaseConfig({ dir: repo({ 'dotrino.json': { release: { tags: { v: { native: { linux: 'x' } } } } } }), tag: 'v1.0.0' }), { code: 'release-bad-config' })
+  assert.throws(() => releaseConfig({ dir: repo({ 'dotrino.json': { release: { tags: { v: { dir: '../x' } } } } }), tag: 'v1.0.0' }), { code: 'release-bad-config' })
 })
