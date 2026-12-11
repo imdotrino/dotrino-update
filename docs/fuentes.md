@@ -95,7 +95,15 @@ lectura y listado públicos; todo lo que contiene es público). Listar es públi
 ese permiso S3 contesta 403 a lo que falta, y la pieza no distinguiría «no existe» de «no pude
 mirar». Las URLs con `%2f` (paquetes con scope) funcionan: S3 las decodifica.
 
-Lo rellena el `release.yml` de cada repo, después de publicar en npm:
+Desde el 2026-12-10 es **el único registro de los `@dotrino/*`**: npm ya no se usa. Lo rellena
+la forja en cada release (`dotrino-forge/ci/release.sh`, que corre `mirror`). Para instalar desde
+él, una vez por máquina (los repos lo traen en su `.npmrc`):
+
+```bash
+npm config set @dotrino:registry https://dotrino-deps.s3.amazonaws.com/npm/
+```
+
+Antes de la forja lo rellenaba el `release.yml` de cada repo, así (historia):
 
 ```yaml
 - name: Instalar el paquete para saber sus dependencias
@@ -168,6 +176,12 @@ GitHub; si tampoco, **no se instala** y se dicen los dos motivos. Una firma que 
 El índice lo escribe `dotrino-update mirror --index` (`--tag-prefix` en un repo con varios
 productos), con los binarios y sus `.sigstore.json` como `--release`. Solo sube: una versión igual o
 más vieja, o una prerelease, no lo tocan.
+
+## Estado (2026-12-10)
+
+- **npm fuera.** El directorio publicado es el `seq` 5: el espejo es el único registro npm. Manda
+  sobre el del código (sigue en `seq` 4, con npmjs primero; cambiarlo rompe pruebas que dan npm
+  por supuesto: pendiente). La forja ya no copia nada a npm y los repos instalan del espejo.
 
 ## Estado (2026-12-05)
 

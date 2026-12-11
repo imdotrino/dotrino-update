@@ -103,6 +103,12 @@ Un daemon mira una vez al día y no le corre prisa. Un comando dura medio segund
 invoca cien veces al día, así que aquí manda otra regla: **avisar no puede hacer lenta la
 orden**.
 
+Los paquetes `@dotrino/*` no están en npmjs: salen del registro de Dotrino. Díselo a npm una vez por máquina:
+
+```bash
+npm config set @dotrino:registry https://dotrino-deps.s3.amazonaws.com/npm/
+```
+
 ```js
 import { printUpdateNotice } from '@dotrino/update/notice'
 
@@ -386,13 +392,12 @@ Para que haya algo en el espejo, la release corre `dotrino-update mirror` (el pa
 dependencias, la medida y la firma al bucket). En la forja lo hace `ci/release.sh` de
 `dotrino-forge`; los `release.yml` que quedan en GitHub Actions, con su firma de sigstore.
 
-**npm es una copia.** El `release.yml` de un repo que ya publica por la forja no compila: espera
-a que la versión esté en el espejo, la comprueba con `dotrino-update verify-npm <pkg> <versión>
---repo owner/name` (medida de la release y firma de la forja; deja el `.tgz` comprobado en la
-carpeta actual) y publica en npm ese archivo, con OIDC.
+**npm ya no se usa** (2026-12-10). El espejo es el único registro de los `@dotrino/*`, y el
+directorio de fuentes publicado (`seq` 5) solo apunta ahí. `verify-npm` queda para comprobar un
+`.tgz` contra su release, venga de donde venga.
 
 **Qué paquete publica un tag** lo dice `dotrino.release` del repo (`@dotrino/update/release`,
-`dotrino-update release-config <tag>`), y lo leen igual la forja y el puente:
+`dotrino-update release-config <tag>`), y lo lee la forja:
 
 ```json
 "dotrino": { "release": { "tags": { "v": ".", "agent-v": "agent" }, "check": "npm ci && …" } }
