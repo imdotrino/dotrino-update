@@ -53,17 +53,17 @@ import path from 'node:path'
 export const SOURCES_FILE = 'sources.json'
 
 /**
- * Lo que trae el código. Mientras no exista el directorio estático propio, apunta a donde
- * están hoy las piezas: npm y las releases de GitHub.
+ * Lo que trae el código: lo mismo que el directorio firmado con la misma seq (el espejo).
  * @type {import('./types.js').SourcesDirectory}
  */
 export const BUILTIN_SOURCES = Object.freeze({
   v: 1,
   // Igual que el directorio publicado con la misma seq (sources.json en el espejo).
-  seq: 4,
-  issued: '2026-12-05T18:00:00Z',
+  seq: 5,
+  issued: '2026-12-11T01:37:13Z',
   default: Object.freeze({
-    npm: Object.freeze(['https://registry.npmjs.org', 'https://dotrino-deps.s3.amazonaws.com/npm']),
+    // Solo el espejo: npm ya no se usa (dueño, 2026-12-10) y lo que queda allí está deprecado.
+    npm: Object.freeze(['https://dotrino-deps.s3.amazonaws.com/npm']),
     // El espejo propio primero (dueño, 2026-12-05: salir de GitHub y npm). La API de GitHub sin
     // credenciales da 60 consultas por hora por IP, y una IP compartida se queda sin ellas.
     releases: Object.freeze([
@@ -300,6 +300,26 @@ export function sourcesFor (sources, { pkg, repo } = {}) {
     npm: (own.npm?.length ? own.npm : sources.default.npm).map((u) => u.replace(/\/+$/, '')),
     releases: own.releases?.length ? own.releases : sources.default.releases
   }
+}
+
+/**
+ * EL COMANDO PARA INSTALAR A MANO, con el registro que dice el directorio. Lo que se le enseña
+ * a una persona (un aviso, un «instálala con…») sale de aquí: un `npm i -g <paquete>` a secas va
+ * a npmjs, donde las piezas se quedaron en la versión del 2026-12-10 y están deprecadas.
+ *
+ * El registro va solo para el scope del paquete (`--@dotrino:registry=…`): las dependencias de
+ * terceros siguen saliendo de donde npm las busque.
+ *
+ * @param {string} pkg   `@dotrino/x`; un nombre sin scope (`<package>`) usa el scope `@dotrino`
+ * @param {{ version?: string, sudo?: boolean, sources?: import('./types.js').SourcesDirectory, home?: string, env?: NodeJS.ProcessEnv }} [options]
+ * @returns {string}
+ */
+export function installCommand (pkg, { version, sudo = false, sources, home, env } = {}) {
+  const dir = sources || loadSources({ home, env }).sources
+  const [registry] = sourcesFor(dir, { pkg }).npm
+  if (!registry) throw fail(`sources: no npm registry for ${pkg}`, 'sources-invalid')
+  const scope = pkg.startsWith('@') ? pkg.slice(0, pkg.indexOf('/')) : '@dotrino'
+  return `${sudo ? 'sudo ' : ''}npm i -g --${scope}:registry=${registry}/ ${pkg}${version ? '@' + version : ''}`
 }
 
 /**

@@ -70,7 +70,7 @@ function fakeMachine ({ current = '1.0.0', latest = '1.1.0', release = 'ok', npm
       return { ok: true, status: 200, arrayBuffer: async () => body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength) }
     }
     if (url.endsWith('.tgz')) return { ok: true, arrayBuffer: async () => TARBALL.buffer.slice(TARBALL.byteOffset, TARBALL.byteOffset + TARBALL.byteLength) }
-    if (url.endsWith(`/${latest}`)) return json({ dist: { tarball: `https://registry.npmjs.org/@dotrino/demo/-/demo-${latest}.tgz` } })
+    if (url.endsWith(`/${latest}`)) return json({ dist: { tarball: `${url.slice(0, url.indexOf('/@dotrino'))}/@dotrino/demo/-/demo-${latest}.tgz` } })
     return { ok: false, status: 404 }
   }
   const lines = []
@@ -291,7 +291,7 @@ test('instalar: si el prefijo no es de este usuario, hace falta root y NO se int
   const m = fakeMachine()
   const r = installNpmGlobal({ pkg: PKG, version: '1.1.0', run: m.opts.run, npm: 'npm', entry: m.opts.entry, access: () => { throw new Error('EACCES') } })
   assert.deepEqual([r.ok, r.code], [false, 'needs-root'])
-  assert.match(r.reason, /sudo npm install -g @dotrino\/demo@1\.1\.0/)
+  assert.match(r.reason, /sudo npm i -g --@dotrino:registry=https:\/\/dotrino-deps\.s3\.amazonaws\.com\/npm\/ @dotrino\/demo@1\.1\.0/)
   assert.equal(didInstall(m), false)
 })
 
@@ -515,8 +515,8 @@ test('negado (o vencido) no se vuelve a pedir para esa versión, y el estado lo 
   assert.equal(times, 1, 'se preguntó UNA vez')
   assert.equal(didInstall(m), false)
   assert.equal(updateStatusText({ dir, current: '1.0.0' }),
-    'se pidió permiso para instalar la 1.1.0 el 2026-10-08 y no se aprobó: no se vuelve a pedir · instálala con: npm i -g @dotrino/demo@1.1.0')
-  assert.match(updateStatusText({ dir, current: '1.0.0', lang: 'en' }), /approval to install 1\.1\.0 was asked on 2026-10-08 and not given: it will not ask again · install it with: npm i -g @dotrino\/demo@1\.1\.0/)
+    'se pidió permiso para instalar la 1.1.0 el 2026-10-08 y no se aprobó: no se vuelve a pedir · instálala con: npm i -g --@dotrino:registry=https://dotrino-deps.s3.amazonaws.com/npm/ @dotrino/demo@1.1.0')
+  assert.match(updateStatusText({ dir, current: '1.0.0', lang: 'en' }), /approval to install 1\.1\.0 was asked on 2026-10-08 and not given: it will not ask again · install it with: npm i -g --@dotrino:registry=https:\/\/dotrino-deps\.s3\.amazonaws\.com\/npm\/ @dotrino\/demo@1\.1\.0/)
   assert.equal(updateStatusText({ dir, current: '1.1.0' }), '', 'ya instalada a mano: nada que decir')
 })
 
@@ -599,7 +599,7 @@ test('hace falta root: se avisa UNA vez por versión, sobrevive al reinicio, y e
   }
   assert.deepEqual(notices, [{ version: '1.1.0', from: '1.0.0' }], 'tres pasadas (tres arranques), un aviso')
   assert.equal(updateStatusText({ dir, current: '1.0.0' }),
-    'hay una 1.1.0 publicada y esta instalación necesita permisos de administrador para actualizarse: instálala a mano (sudo npm i -g @dotrino/demo@1.1.0)')
+    'hay una 1.1.0 publicada y esta instalación necesita permisos de administrador para actualizarse: instálala a mano (sudo npm i -g --@dotrino:registry=https://dotrino-deps.s3.amazonaws.com/npm/ @dotrino/demo@1.1.0)')
   assert.match(updateStatusText({ dir, current: '1.0.0', lang: 'en' }), /1\.1\.0 is out and this install needs administrator rights to update: install it by hand/)
   assert.equal(updateStatusText({ dir, current: '1.1.0' }), '', 'instalada a mano: nada que decir')
 
@@ -716,18 +716,19 @@ test('si avisar falla, el marcador NO se pierde: se reintenta en el próximo arr
 // --- contra el registro de verdad ------------------------------------------------------
 
 test('REAL: un paquete publicado del ecosistema cuadra con la release de su repo', async (t) => {
-  try { const r = await fetch('https://registry.npmjs.org/-/package/@dotrino%2fupdate/dist-tags', { signal: AbortSignal.timeout(8000) }); if (!r.ok) throw new Error(String(r.status)) } catch (e) { return t.skip('no network: ' + e.message) }
+  // Del espejo, que es donde dice el directorio (npm ya no se usa, 2026-12-10).
+  try { const r = await fetch('https://dotrino-deps.s3.amazonaws.com/npm/@dotrino%2fupdate', { signal: AbortSignal.timeout(8000) }); if (!r.ok) throw new Error(String(r.status)) } catch (e) { return t.skip('no network: ' + e.message) }
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'upd-real-'))
-  const ok = await verifyNpmPackage({ pkg: '@dotrino/update', version: '0.5.0', repo: 'imdotrino/dotrino-update', home, env: {} })
-  // La 0.5.0 es la primera que adjunta el archivo: mientras se publica todavía no está.
-  if (ok.code === 'NO_INTEGRITY_FILE') return t.skip('release v0.5.0 does not exist yet')
+  const ok = await verifyNpmPackage({ pkg: '@dotrino/update', version: '0.17.0', repo: 'imdotrino/dotrino-update', home, env: {} })
   assert.equal(ok.ok, true, ok.reason)
   assert.match(ok.integrity, /^sha512-/)
   fs.rmSync(ok.dir, { recursive: true })
   // Un paquete que comparte repo con otra cosa y publica con otro tag.
-  const agent = await verifyNpmPackage({ pkg: '@dotrino/terminal-agent', version: '0.30.0', repo: 'imdotrino/dotrino-terminal', tag: (v) => 'agent-v' + v, home, env: {} })
-  assert.equal(agent.ok, true, agent.reason)
-  fs.rmSync(agent.dir, { recursive: true })
+  // La 0.67.5 salió antes de la forja: lleva la atestación de sigstore, que solo se comprueba si
+  // el paquete `sigstore` (peer opcional) está instalado.
+  const agent = await verifyNpmPackage({ pkg: '@dotrino/terminal-agent', version: '0.67.5', repo: 'imdotrino/dotrino-terminal', tag: (v) => 'agent-v' + v, home, env: {} })
+  if (!agent.ok && agent.code === 'SINGLE_CHANNEL' && /sigstore/.test(agent.reason)) t.diagnostic('sigstore is not installed: the pre-forge agent release was not checked')
+  else { assert.equal(agent.ok, true, agent.reason); fs.rmSync(agent.dir, { recursive: true }) }
   // Una versión anterior a esto no trae el archivo: no se instala sola, y lo dice.
   const old = await verifyNpmPackage({ pkg: '@dotrino/update', version: '0.4.0', repo: 'imdotrino/dotrino-update', home, env: {} })
   assert.deepEqual([old.ok, old.code], [false, 'NO_INTEGRITY_FILE'])

@@ -42,7 +42,7 @@ import { execFileSync } from 'node:child_process'
 import { latestVersion, isNewer, CHECK_EVERY_MS } from './index.js'
 import { integrityOf, INTEGRITY_FILE } from './integrity.js'
 import { getJson } from './http.js'
-import { loadSources, refreshSources, sourcesFor, releaseUrls } from './sources.js'
+import { loadSources, refreshSources, sourcesFor, releaseUrls, installCommand } from './sources.js'
 import { loadSigstore, verifyBundles } from './fetch.js'
 import { FORGE_SIG_SUFFIX, verifyForgeSignature } from './forgesig.js'
 import crypto from 'node:crypto'
@@ -142,7 +142,7 @@ export function installKind ({ entry = process.argv[1], run = execFileSync, npm 
   if (parts.includes('_npx')) {
     return {
       kind: 'npx', selfUpdating: false, entry: file,
-      reason: 'it runs from the npx cache, which npx refreshes on its own terms: run it with `npx <package>@latest`, or install it globally (`npm install -g <package>`) so it can update itself'
+      reason: 'it runs from the npx cache, which npx refreshes on its own terms: run it with `npx <package>@latest`, or install it globally (`' + installCommand('<package>') + '`) so it can update itself'
     }
   }
   const i = parts.indexOf('node_modules')
@@ -159,7 +159,7 @@ export function installKind ({ entry = process.argv[1], run = execFileSync, npm 
   return {
     kind: 'local', selfUpdating: false, entry: file,
     reason: printed
-      ? 'it is a dependency of a project (a local node_modules), and that project\'s lockfile decides its version: update it there, or install it globally (`npm install -g <package>`) so it can update itself'
+      ? 'it is a dependency of a project (a local node_modules), and that project\'s lockfile decides its version: update it there, or install it globally (`' + installCommand('<package>') + '`) so it can update itself'
       : 'npm did not answer, so it cannot be told whether this is a global install'
   }
 }
@@ -377,7 +377,7 @@ function globalWritable ({ root, prefix }, { platform = process.platform, access
  * @param {string} version
  * @param {string} prefix
  */
-const needsRoot = (pkg, version, prefix) => `the global npm prefix (${prefix}) is not writable by this user: run \`sudo npm install -g ${pkg}@${version}\`, or move to a user-owned Node (nvm, or \`npm config set prefix ~/.local\`) so it can update itself`
+const needsRoot = (pkg, version, prefix) => `the global npm prefix (${prefix}) is not writable by this user: run \`${installCommand(pkg, { version, sudo: true })}\`, or move to a user-owned Node (nvm, or \`npm config set prefix ~/.local\`) so it can update itself`
 
 /**
  * INSTALA EN EL PREFIJO GLOBAL, sin lifecycle scripts, y comprueba que quedó la versión
@@ -640,16 +640,16 @@ async function noteNeedsRoot ({ dir, pkg, version, from, onNeedsRoot, log, now }
  */
 const STATUS_TEXT = {
   es: {
-    declined: (v, d, pkg) => `se pidió permiso para instalar la ${v} el ${d} y no se aprobó: no se vuelve a pedir · instálala con: npm i -g ${pkg}@${v}`,
+    declined: (v, d, pkg) => `se pidió permiso para instalar la ${v} el ${d} y no se aprobó: no se vuelve a pedir · instálala con: ${installCommand(pkg, { version: v })}`,
     waiting: (v, d) => `se pidió permiso para instalar la ${v} el ${d} y espera tu respuesta (vale un día)`,
     unreadable: (m) => `no se pudo leer si se pidió permiso para actualizar (${m})`,
-    needsRoot: (v, pkg) => `hay una ${v} publicada y esta instalación necesita permisos de administrador para actualizarse: instálala a mano (sudo npm i -g ${pkg}@${v})`
+    needsRoot: (v, pkg) => `hay una ${v} publicada y esta instalación necesita permisos de administrador para actualizarse: instálala a mano (${installCommand(pkg, { version: v, sudo: true })})`
   },
   en: {
-    declined: (v, d, pkg) => `approval to install ${v} was asked on ${d} and not given: it will not ask again · install it with: npm i -g ${pkg}@${v}`,
+    declined: (v, d, pkg) => `approval to install ${v} was asked on ${d} and not given: it will not ask again · install it with: ${installCommand(pkg, { version: v })}`,
     waiting: (v, d) => `approval to install ${v} was asked on ${d} and is waiting for your answer (good for a day)`,
     unreadable: (m) => `whether approval to update was asked could not be read (${m})`,
-    needsRoot: (v, pkg) => `${v} is out and this install needs administrator rights to update: install it by hand (sudo npm i -g ${pkg}@${v})`
+    needsRoot: (v, pkg) => `${v} is out and this install needs administrator rights to update: install it by hand (${installCommand(pkg, { version: v, sudo: true })})`
   }
 }
 
@@ -880,7 +880,7 @@ export async function selfUpdateNpm ({
       }
       if (yes !== true) {
         try { note('denied', askedAt) } catch (_) { /* queda `pending`, que cuenta igual */ }
-        log(`[update] ${pkg} ${version} is out (this one is ${current}) · not approved (denied, or a day went by) · it will not ask again for this version · install it by hand with: npm i -g ${pkg}@${version}`)
+        log(`[update] ${pkg} ${version} is out (this one is ${current}) · not approved (denied, or a day went by) · it will not ask again for this version · install it by hand with: ${installCommand(pkg, { version })}`)
         return out('not-approved', 'the update was not approved', { askedAt })
       }
       // El sí también se apunta: si después la instalación falla, no se vuelve a molestar.

@@ -110,6 +110,25 @@ export function sourcesFor(sources: import("./types.js").SourcesDirectory, { pkg
     releases: readonly string[];
 };
 /**
+ * EL COMANDO PARA INSTALAR A MANO, con el registro que dice el directorio. Lo que se le enseña
+ * a una persona (un aviso, un «instálala con…») sale de aquí: un `npm i -g <paquete>` a secas va
+ * a npmjs, donde las piezas se quedaron en la versión del 2026-12-10 y están deprecadas.
+ *
+ * El registro va solo para el scope del paquete (`--@dotrino:registry=…`): las dependencias de
+ * terceros siguen saliendo de donde npm las busque.
+ *
+ * @param {string} pkg   `@dotrino/x`; un nombre sin scope (`<package>`) usa el scope `@dotrino`
+ * @param {{ version?: string, sudo?: boolean, sources?: import('./types.js').SourcesDirectory, home?: string, env?: NodeJS.ProcessEnv }} [options]
+ * @returns {string}
+ */
+export function installCommand(pkg: string, { version, sudo, sources, home, env }?: {
+    version?: string;
+    sudo?: boolean;
+    sources?: import("./types.js").SourcesDirectory;
+    home?: string;
+    env?: NodeJS.ProcessEnv;
+}): string;
+/**
  * Las direcciones de un archivo de una release, una por plantilla y en orden.
  * @param {readonly string[]} templates
  * @param {{ repo: string, tag: string, file: string }} parts
@@ -121,8 +140,7 @@ export function releaseUrls(templates: readonly string[], { repo, tag, file }: {
 }): string[];
 export const SOURCES_FILE: "sources.json";
 /**
- * Lo que trae el código. Mientras no exista el directorio estático propio, apunta a donde
- * están hoy las piezas: npm y las releases de GitHub.
+ * Lo que trae el código: lo mismo que el directorio firmado con la misma seq (el espejo).
  * @type {import('./types.js').SourcesDirectory}
  */
 export const BUILTIN_SOURCES: import("./types.js").SourcesDirectory;

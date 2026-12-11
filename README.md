@@ -113,11 +113,13 @@ npm config set @dotrino:registry https://dotrino-deps.s3.amazonaws.com/npm/
 import { printUpdateNotice } from '@dotrino/update/notice'
 
 // AL FINAL del comando, cuando el trabajo ya está hecho
-await printUpdateNotice({
-  current: VERSION, source: 'npm', pkg: '@dotrino/env', product: 'dotrino-env',
-  how: 'actualiza con: npm i -g @dotrino/env'
-})
+await printUpdateNotice({ current: VERSION, source: 'npm', pkg: '@dotrino/env', product: 'dotrino-env' })
 ```
+
+- Sin `how`, el aviso dice cómo instalarla con el registro del directorio:
+  `npm i -g --@dotrino:registry=https://dotrino-deps.s3.amazonaws.com/npm/ @dotrino/env`. Un
+  `npm i -g @dotrino/env` a secas va a npmjs, donde las piezas están deprecadas. Para escribir ese
+  comando en otro sitio: `installCommand(pkg, { version, sudo })` de `@dotrino/update/sources`.
 
 - Se mira **una vez al día**; el resto sale de una caché (`~/.cache/dotrino/update/`).
 - Tope de **1,5 s**, y solo en la consulta que toca.

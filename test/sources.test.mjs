@@ -11,7 +11,7 @@ import os from 'node:os'
 import path from 'node:path'
 import {
   BUILTIN_SOURCES, validateSources, signSources, openSources, generateSourcesKey,
-  loadSources, refreshSources, sourcesFor, releaseUrls, sourcesPath
+  loadSources, refreshSources, sourcesFor, releaseUrls, sourcesPath, installCommand
 } from '../src/sources.js'
 import { latestVersion } from '../src/index.js'
 import { verifyNpmPackage, installNpmGlobal } from '../src/npm.js'
@@ -23,7 +23,7 @@ const tmpHome = () => fs.mkdtempSync(path.join(os.tmpdir(), 'upd-src-'))
 const MIRROR = 'https://deps.example.com/npm'
 
 /** El directorio del código, con `proxy` movido a otro registro. */
-const moved = (seq = 5) => ({
+const moved = (seq = BUILTIN_SOURCES.seq + 1) => ({
   ...BUILTIN_SOURCES,
   seq,
   issued: '2026-11-18T00:00:00Z',
@@ -32,9 +32,9 @@ const moved = (seq = 5) => ({
 })
 const builtinWithDir = { ...BUILTIN_SOURCES, directory: ['https://deps.example.com/sources.json'] }
 
-test('por defecto: paquetes en npmjs y después en el espejo; releases primero en el espejo propio y después en GitHub', () => {
+test('por defecto: paquetes solo en el espejo (npm ya no se usa); releases primero en el espejo propio y después en GitHub', () => {
   const w = sourcesFor(BUILTIN_SOURCES, { pkg: '@dotrino/proxy' })
-  assert.deepEqual(w.npm, ['https://registry.npmjs.org', 'https://dotrino-deps.s3.amazonaws.com/npm'])
+  assert.deepEqual(w.npm, ['https://dotrino-deps.s3.amazonaws.com/npm'])
   assert.deepEqual(releaseUrls(w.releases, { repo: 'imdotrino/x', tag: 'v1.0.0', file: 'npm-integrity.json' }),
     ['https://dotrino-deps.s3.amazonaws.com/releases/imdotrino/x/v1.0.0/npm-integrity.json',
       'https://github.com/imdotrino/x/releases/download/v1.0.0/npm-integrity.json'])
@@ -50,7 +50,7 @@ test('una pieza movida busca en su sitio; las demás, en el de siempre', () => {
 
 test('la firma: se abre con la llave, y cualquier cambio la rompe', () => {
   const env = signSources(moved(), { privateKey: key.privateKey, kid: key.kid })
-  assert.equal(openSources(env, { keys }).seq, 5)
+  assert.equal(openSources(env, { keys }).seq, BUILTIN_SOURCES.seq + 1)
   const tampered = { ...env, payload: env.payload.replace('deps.example.com', 'evil.example.com') }
   assert.throws(() => openSources(tampered, { keys }), { code: 'sources-bad-signature' })
   assert.throws(() => openSources(env, { keys: {} }), { code: 'sources-unknown-key' })
@@ -180,6 +180,15 @@ test('la privada firma igual en DER base64 (el cajón) que en PEM', async () => 
   const crypto = await import('node:crypto')
   const pem = crypto.createPrivateKey({ key: Buffer.from(key.privateKey, 'base64'), format: 'der', type: 'pkcs8' }).export({ format: 'pem', type: 'pkcs8' })
   for (const privateKey of [key.privateKey, pem]) {
-    assert.equal(openSources(signSources(moved(), { privateKey, kid: key.kid }), { keys }).seq, 5)
+    assert.equal(openSources(signSources(moved(), { privateKey, kid: key.kid }), { keys }).seq, BUILTIN_SOURCES.seq + 1)
   }
+})
+
+test('installCommand: el comando a mano lleva el registro del directorio, solo para el scope', () => {
+  assert.equal(installCommand('@dotrino/env', { sources: BUILTIN_SOURCES }),
+    'npm i -g --@dotrino:registry=https://dotrino-deps.s3.amazonaws.com/npm/ @dotrino/env')
+  assert.equal(installCommand('@dotrino/proxy', { version: '2.0.0', sudo: true, sources: moved() }),
+    `sudo npm i -g --@dotrino:registry=${MIRROR}/ @dotrino/proxy@2.0.0`)
+  assert.equal(installCommand('<package>', { sources: BUILTIN_SOURCES }),
+    'npm i -g --@dotrino:registry=https://dotrino-deps.s3.amazonaws.com/npm/ <package>')
 })

@@ -23,6 +23,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { checkForUpdate, isNewer, CHECK_EVERY_MS } from './index.js'
+import { installCommand } from './sources.js'
 
 /**
  * Donde se recuerda lo último visto. XDG, y si no hay, `~/.cache`.
@@ -92,7 +93,9 @@ export async function updateNotice ({
 export async function printUpdateNotice (opts = {}) {
   try {
     const line = await updateNotice(opts)
-    if (line) process.stderr.write(`\n${line}${opts.how ? ` · ${opts.how}` : ''}\n`)
+    // Sin `how`, un paquete de npm dice cómo instalarlo con el registro del directorio.
+    const how = opts.how || (opts.source === 'npm' && opts.pkg ? `actualiza con: ${installCommand(opts.pkg)}` : '')
+    if (line) process.stderr.write(`\n${line}${how ? ` · ${how}` : ''}\n`)
     return !!line
   } catch (_) { return false }
 }
