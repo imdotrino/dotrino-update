@@ -113,6 +113,25 @@ test('un enlace en el bin global se resuelve a donde vive de verdad', () => {
   assert.equal(installKind({ entry: link, run: m.opts.run, npm: 'npm' }).kind, 'global')
 })
 
+test('instalada con --prefix en una carpeta que npm no nombra (~/.dotrino/npm): se actualiza sola, y AHÍ', () => {
+  const m = fakeMachine()
+  const pkgDir = path.join(m.root, '@dotrino', 'demo')
+  fs.writeFileSync(path.join(pkgDir, 'package.json'), JSON.stringify({ name: PKG, version: '1.0.0', bin: { 'dotrino-demo': 'bin/cli.js' } }))
+  const run = (cmd, args) => args[0] === 'root' ? '/usr/lib/node_modules\n' : m.opts.run(cmd, args)
+  // Sin el ejecutable en el prefijo no hay nada que diga que es global.
+  assert.equal(installKind({ entry: m.opts.entry, run, npm: 'npm', platform: 'linux' }).kind, 'local')
+  // Windows: npm deja `<orden>.cmd` en el prefijo.
+  fs.writeFileSync(path.join(m.prefix, 'dotrino-demo.cmd'), '')
+  assert.equal(installKind({ entry: m.opts.entry, run, npm: 'npm', platform: 'win32' }).kind, 'global')
+  if (process.platform === 'win32') return
+  fs.symlinkSync(m.opts.entry, path.join(m.prefix, 'bin', 'dotrino-demo'))
+  const k = installKind({ entry: m.opts.entry, run, npm: 'npm', platform: 'linux' })
+  assert.deepEqual([k.kind, k.selfUpdating, k.root, k.prefix], ['global', true, m.root, m.prefix])
+  const r = installNpmGlobal({ pkg: PKG, version: '1.1.0', run, npm: 'npm', kind: k })
+  assert.deepEqual(r, { ok: true, version: '1.1.0' })
+  assert.ok(m.calls.some((c) => c.startsWith(`npm install -g --prefix ${m.prefix} `)), m.calls.join('\n'))
+})
+
 test('si npm no contesta no se supone nada: no se actualiza sola', () => {
   const m = fakeMachine()
   const k = installKind({ entry: m.opts.entry, run: () => { throw new Error('ENOENT') }, npm: 'npm' })
@@ -277,7 +296,7 @@ test('instalar: sin lifecycle scripts, y se mira que quedó la versión pedida',
   const m = fakeMachine()
   const r = installNpmGlobal({ pkg: PKG, version: '1.1.0', file: '/x/demo-1.1.0.tgz', run: m.opts.run, npm: 'npm', entry: m.opts.entry })
   assert.deepEqual(r, { ok: true, version: '1.1.0' })
-  assert.ok(m.calls.includes('npm install -g /x/demo-1.1.0.tgz --ignore-scripts --no-fund --no-audit'), 'instala EL ARCHIVO comprobado')
+  assert.ok(m.calls.includes(`npm install -g --prefix ${m.prefix} /x/demo-1.1.0.tgz --ignore-scripts --no-fund --no-audit`), 'instala EL ARCHIVO comprobado')
 
   const otherInstall = fakeMachine({ installsVersion: '1.0.5' })
   const bad = installNpmGlobal({ pkg: PKG, version: '1.1.0', run: otherInstall.opts.run, npm: 'npm', entry: otherInstall.opts.entry })

@@ -126,17 +126,37 @@ function sameDir (printed, dir) {
 }
 
 /**
+ * ¿Ese `node_modules` es el de un prefijo en el que se instaló con `-g`? Lo dice lo que npm deja
+ * SOLO en una instalación global: el ejecutable del paquete en el prefijo (`bin/<orden>` enlazado
+ * a él, o `<orden>.cmd` en Windows). Una dependencia de un proyecto lo tiene en
+ * `node_modules/.bin`.
+ *
+ * @param {{ prefix: string, pkgDir: string, platform: NodeJS.Platform }} o
+ */
+function isPrefixInstall ({ prefix, pkgDir, platform }) {
+  let meta
+  // Sin un package.json que leer no hay ejecutables que buscar: no es una instalación global.
+  try { meta = JSON.parse(fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8')) } catch (_) { return false }
+  const names = typeof meta.bin === 'string' ? [String(meta.name).split('/').pop()] : Object.keys(meta.bin || {})
+  return names.some((n) => platform === 'win32'
+    ? fs.existsSync(path.join(prefix, `${n}.cmd`))
+    : real(path.join(prefix, 'bin', String(n))).startsWith(pkgDir + path.sep))
+}
+
+/**
  * CÓMO ESTÁ INSTALADA LA PIEZA QUE CORRE. Solo `global` se actualiza sola; para lo demás se
  * dice por qué y qué hacer, y no se intenta nada (igual que la bóveda con el `.deb`).
  *
  * Global es: cuelga del `node_modules` más alto de su ruta, Y ese es el que npm dice que es
- * su raíz global. La carpeta sale de la ruta real del archivo (resolviendo enlaces), no de
- * lo que imprime npm: npm solo confirma.
+ * su raíz global, O el de otro prefijo en el que se instaló con `npm i -g --prefix` (el
+ * instalador universal usa `~/.dotrino/npm`, que `npm root -g` no nombra nunca). La carpeta
+ * sale de la ruta real del archivo (resolviendo enlaces), no de lo que imprime npm: npm solo
+ * confirma.
  *
- * @param {{ entry?: string, run?: RunFn, npm?: string }} [options]
+ * @param {{ entry?: string, run?: RunFn, npm?: string, platform?: NodeJS.Platform }} [options]
  * @returns {InstallKind}
  */
-export function installKind ({ entry = process.argv[1], run = execFileSync, npm = findNpm() } = {}) {
+export function installKind ({ entry = process.argv[1], run = execFileSync, npm = findNpm(), platform = process.platform } = {}) {
   const file = real(entry || '')
   const parts = file.split(path.sep)
   if (parts.includes('_npx')) {
@@ -150,11 +170,13 @@ export function installKind ({ entry = process.argv[1], run = execFileSync, npm 
     return { kind: 'source', selfUpdating: false, entry: file, reason: 'it runs from a source checkout: update it with git (or its deploy), not with npm' }
   }
   const root = parts.slice(0, i + 1).join(path.sep)
+  // `<prefijo>/lib/node_modules` en Linux y macOS; `<prefijo>/node_modules` en Windows.
+  const up = path.dirname(root)
+  const prefix = path.basename(up) === 'lib' ? path.dirname(up) : up
+  const name = parts.slice(i + 1, i + (parts[i + 1]?.startsWith('@') ? 3 : 2))
   const printed = npmGlobalRoot({ run, npm })
-  if (printed && (sameDir(printed, root) || sameDir(real(printed), root))) {
-    // `<prefijo>/lib/node_modules` en Linux y macOS; `<prefijo>/node_modules` en Windows.
-    const up = path.dirname(root)
-    return { kind: 'global', selfUpdating: true, entry: file, root, prefix: path.basename(up) === 'lib' ? path.dirname(up) : up, npm }
+  if ((printed && (sameDir(printed, root) || sameDir(real(printed), root))) || isPrefixInstall({ prefix, pkgDir: path.join(root, ...name), platform })) {
+    return { kind: 'global', selfUpdating: true, entry: file, root, prefix, npm }
   }
   return {
     kind: 'local', selfUpdating: false, entry: file,
@@ -407,7 +429,8 @@ export function installNpmGlobal ({
   try {
     // `--registry`: las DEPENDENCIAS se resuelven en el mismo registro que dio el paquete. Sin
     // esto npm iría a npmjs aunque el directorio dijera otro sitio.
-    const args = ['install', '-g', file || `${pkg}@${version}`, '--ignore-scripts', '--no-fund', '--no-audit']
+    // `--prefix`: en la carpeta de la que arranca esta pieza, que puede no ser la de npm.
+    const args = ['install', '-g', '--prefix', dirs.prefix, file || `${pkg}@${version}`, '--ignore-scripts', '--no-fund', '--no-audit']
     if (registry) args.push('--registry', registry)
     run(npm, args, {
       encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: timeoutMs, windowsHide: true

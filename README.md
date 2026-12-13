@@ -262,7 +262,7 @@ en el próximo arranque. Con `notify` apagada no se llama. Para quien arme otro 
 
 | Instalación | ¿Sola? | Si no, qué se dice |
 |---|---|---|
-| `global` — cuelga de la raíz global de npm (también con nvm o un prefijo de usuario) | sí | — |
+| `global` — cuelga de la raíz global de npm (también con nvm o un prefijo de usuario), o de otro prefijo con `npm i -g --prefix` (el instalador universal: `~/.dotrino/npm`) | sí | — |
 | `global` en un prefijo de root (`/usr/lib/node_modules`) | no: `needs-root` | `sudo npm install -g …`, o pasar a un Node de usuario |
 | `npx` — la caché `_npx` | no | `npx <paquete>@latest`, o instalarlo global |
 | `local` — el `node_modules` de un proyecto | no | manda el lockfile de ese proyecto |

@@ -16,16 +16,19 @@ export function findNpm({ execPath, platform, exists }?: {
  * dice por qué y qué hacer, y no se intenta nada (igual que la bóveda con el `.deb`).
  *
  * Global es: cuelga del `node_modules` más alto de su ruta, Y ese es el que npm dice que es
- * su raíz global. La carpeta sale de la ruta real del archivo (resolviendo enlaces), no de
- * lo que imprime npm: npm solo confirma.
+ * su raíz global, O el de otro prefijo en el que se instaló con `npm i -g --prefix` (el
+ * instalador universal usa `~/.dotrino/npm`, que `npm root -g` no nombra nunca). La carpeta
+ * sale de la ruta real del archivo (resolviendo enlaces), no de lo que imprime npm: npm solo
+ * confirma.
  *
- * @param {{ entry?: string, run?: RunFn, npm?: string }} [options]
+ * @param {{ entry?: string, run?: RunFn, npm?: string, platform?: NodeJS.Platform }} [options]
  * @returns {InstallKind}
  */
-export function installKind({ entry, run, npm }?: {
+export function installKind({ entry, run, npm, platform }?: {
     entry?: string;
     run?: RunFn;
     npm?: string;
+    platform?: NodeJS.Platform;
 }): InstallKind;
 /**
  * ¿Hay quien lo levante si sale? systemd, pm2, o que lo diga quien lo lanza.
